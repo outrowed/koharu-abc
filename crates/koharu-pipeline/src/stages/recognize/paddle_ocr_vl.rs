@@ -39,10 +39,10 @@ const PROMPT: &str = "OCR:";
 
 /// A handle to the loaded model, whose engine runs on a thread of its own.
 #[derive(Clone)]
-pub(super) struct PaddleOcrVl(DynModel<Completion>);
+pub(crate) struct PaddleOcrVl(DynModel<Completion>);
 
 impl PaddleOcrVl {
-    pub(super) async fn load() -> Result<Self> {
+    pub(crate) async fn load() -> Result<Self> {
         Ok(Self(koharu_llm::connect(MODEL, SIZE).await?))
     }
 

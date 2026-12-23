@@ -233,6 +233,7 @@ async fn error_body(response: Response, label: &str) -> String {
     truncate_error(&String::from_utf8_lossy(&bytes))
 }
 
+#[derive(Debug)]
 struct WireDetection {
     label: String,
     score: f32,
@@ -240,7 +241,7 @@ struct WireDetection {
     mask: Mask,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct WireDetectionsResponse {
     #[serde(default)]
     image_width: Option<u32>,
@@ -249,7 +250,7 @@ struct WireDetectionsResponse {
     detections: Vec<WireDetectionJson>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct WireDetectionJson {
     #[serde(default)]
     label_id: Option<usize>,
@@ -262,7 +263,7 @@ struct WireDetectionJson {
     mask: Option<WireMask>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct WireMask {
     #[serde(default)]
     x: u32,
@@ -552,7 +553,7 @@ async fn ocr_remote(
     parsed.resolve(&ids)
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct WireOcrResponse {
     #[serde(default)]
     results: Option<Vec<WireOcrItem>>,
@@ -560,7 +561,7 @@ struct WireOcrResponse {
     texts: Option<Vec<String>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct WireOcrItem {
     #[serde(default)]
     id: Option<String>,
@@ -721,12 +722,12 @@ async fn inpaint_remote(
     bail!("remote inpainting response item contained neither b64_json nor url")
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct ImagesEditResponse {
     data: Vec<ImagesEditItem>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct ImagesEditItem {
     #[serde(default)]
     b64_json: Option<String>,

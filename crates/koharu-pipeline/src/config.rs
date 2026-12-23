@@ -78,8 +78,8 @@ mod tests {
         });
         let config: PipelineConfig = serde_json::from_value(section).unwrap();
         assert!(config.is_remote_only());
-        assert_eq!(config.detector.remote.unwrap().base_url, "http://detect:8000/v1");
-        assert_eq!(config.recognizer.remote.unwrap().model.as_deref(), Some("m"));
+        assert_eq!(config.detector.remote.as_ref().unwrap().base_url, "http://detect:8000/v1");
+        assert_eq!(config.recognizer.remote.as_ref().unwrap().model.as_deref(), Some("m"));
         let back = serde_json::to_value(&config).unwrap();
         assert_eq!(back["inpainter"]["remote"]["base_url"], "http://inpaint:8000/v1");
         // No endpoint set: nothing remote, and nothing serialized.

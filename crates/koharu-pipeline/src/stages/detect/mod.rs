@@ -23,7 +23,7 @@ use crate::{
     stage_remote::{self, RemoteEndpointConfig},
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[derive(specta::Type)]
 pub struct DetectorConfig {
@@ -118,9 +118,9 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
                 &endpoint,
                 &image,
                 &model_name(config.model),
-                Some(config.thresholds.text),
+                config.thresholds.text,
                 config.onomatopoeia,
-                Some(config.thresholds.onomatopoeia),
+                config.thresholds.onomatopoeia,
             )
             .await;
             match detected {

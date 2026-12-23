@@ -21,7 +21,7 @@ use crate::{
     stage_remote::{self, RemoteEndpointConfig},
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[derive(specta::Type)]
 pub struct RecognizerConfig {

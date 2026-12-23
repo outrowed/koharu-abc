@@ -5,12 +5,6 @@ use crate::Stage;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-impl From<Error> for anyhow::Error {
-    fn from(error: Error) -> Self {
-        error.into()
-    }
-}
-
 #[derive(Debug, Error)]
 pub enum Error {
     #[error(transparent)]

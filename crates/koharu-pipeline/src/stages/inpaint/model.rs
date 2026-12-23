@@ -368,7 +368,7 @@ impl Painted {
     }
 }
 
-pub(super) async fn load(model: Inpainter, device: &'static Device) -> anyhow::Result<Model> {
+pub(crate) async fn load(model: Inpainter, device: &'static Device) -> anyhow::Result<Model> {
     Ok(match model {
         Inpainter::Lama => Box::new(Lama::load(device).await?),
         Inpainter::MangaInpainting => Box::new(MangaInpainting::load(device).await?),
