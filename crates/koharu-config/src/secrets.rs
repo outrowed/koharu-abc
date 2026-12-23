@@ -387,4 +387,65 @@ mod tests {
 
         assert_eq!(stored(&path, &Locked, "openai"), None);
     }
+
+    #[test]
+    fn environment_variable_names_are_prefixed_and_uppercased() {
+        assert_eq!(
+            variable("pipeline-detection"),
+            "KOHARU_SECRET_PIPELINE_DETECTION"
+        );
+        assert_eq!(variable("pipeline-ocr"), "KOHARU_SECRET_PIPELINE_OCR");
+        assert_eq!(
+            variable("pipeline-inpainting"),
+            "KOHARU_SECRET_PIPELINE_INPAINTING"
+        );
+        assert_eq!(variable("openai"), "KOHARU_SECRET_OPENAI");
+        assert_eq!(variable("a.b/c d"), "KOHARU_SECRET_A_B_C_D");
+        assert_eq!(variable(""), "KOHARU_SECRET_");
+    }
+
+    #[tokio::test]
+    async fn environment_mode_reads_the_environment_and_refuses_to_store() {
+        from_environment();
+
+        let error = set("pipeline-detection", value("sk-1"))
+            .await
+            .expect_err("environment secrets can't be set");
+        assert!(
+            matches!(
+                &error,
+                Error::FromEnvironment(name)
+                    if name == "KOHARU_SECRET_PIPELINE_DETECTION"
+            ),
+            "{error}"
+        );
+        let error = delete("pipeline-detection")
+            .await
+            .expect_err("environment secrets can't be deleted");
+        assert!(
+            matches!(
+                &error,
+                Error::FromEnvironment(name)
+                    if name == "KOHARU_SECRET_PIPELINE_DETECTION"
+            ),
+            "{error}"
+        );
+
+        // An unset or empty variable is no secret.
+        let name = "environment-mode-test-secret";
+        let key = variable(name);
+        // SAFETY: this test uses a unique variable name that no other test
+        // reads, and removes it when it ends.
+        unsafe { std::env::set_var(key.as_str(), "sk-env") };
+        assert_eq!(
+            get(name)
+                .await
+                .expect("a read")
+                .map(|secret| secret.expose_secret().to_owned()),
+            Some("sk-env".to_owned())
+        );
+        unsafe { std::env::set_var(key.as_str(), "") };
+        assert!(get(name).await.expect("a read").is_none());
+        unsafe { std::env::remove_var(key.as_str()) };
+    }
 }
