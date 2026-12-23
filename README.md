@@ -1,250 +1,196 @@
 <h1 align="center">Koharu ABC</h1>
 
-<p align="center">ML-powered manga translator, written in <b>Rust</b> — with a choice of where every vision stage runs.</p>
+<p align="center">ML-powered manga translator in <b>Rust</b>, with a choice of where detection, OCR, and inpainting run.</p>
 
 <p align="center">
-<a href="https://github.com/chynggi/koharu-ft" target="_blank">Upstream: chynggi/koharu-ft</a> · <a href="https://koharu.rs/installation" target="_blank">Getting Started</a> · <a href="https://koharu.rs/" target="_blank">Docs</a>
+  <a href="https://github.com/chynggi/koharu-ft"><b>Upstream: chynggi/koharu-ft</b></a>
+  ·
+  <a href="https://koharu.rs/installation">Getting Started</a>
+  ·
+  <a href="https://koharu.rs/">Documentation</a>
 </p>
 
-Koharu ABC is a fork of [chynggi/koharu-ft](https://github.com/chynggi/koharu-ft) (itself a fork of [koharu-rs/koharu](https://github.com/koharu-rs/koharu)). It keeps Koharu's local-first manga translation workflow — detection, OCR, translation, and inpainting in one editor — and adds flexible execution: each vision stage can run locally, on a per-stage remote inference server, or as part of a whole run sent to a processing server.
-
-> [!NOTE]
-> By default everything still runs **locally** on your machine. Remote execution is opt-in per stage.
+Koharu ABC is a fork of [chynggi/koharu-ft](https://github.com/chynggi/koharu-ft), itself built on [koharu-rs/koharu](https://github.com/koharu-rs/koharu). It keeps Koharu's local-first editor — detection, OCR, translation, and inpainting over your pages, entirely on your machine by default — and adds server execution: point any vision stage at a processing server that has the GPU, and keep editing locally.
 
 ![screenshot](packages/docs/screenshot.png)
 
 ## Features
 
-- [Projects](https://koharu.rs/guides/projects) from PNG, JPEG, WebP, AVIF, and JPEG XL images, archives, and PDFs, with long webtoon strips cut into pages and embedded ICC profiles, such as Adobe RGB, converted to sRGB
-- [Gallery](https://koharu.rs/guides/gallery) for finding series on built-in manga sites and opening a chapter as a project
-- [Selective pipeline](https://koharu.rs/guides/processing) for detection, OCR, translation, and inpainting at page or project scope
-- [Detection, segmentation, and OCR](https://koharu.rs/models/vision) for panels, speech bubbles, text, and sound effects, reading Japanese, Chinese, Korean, and English manga text
-- [Local GGUF inference and hosted providers](https://koharu.rs/models/providers) for LLM translation, including ChatGPT, GitHub Copilot, and Grok sign-in
-- [Generative inpainting](https://koharu.rs/guides/cleanup) for source-text removal and artwork reconstruction
-- [Proofreading](https://koharu.rs/guides/review) for correcting OCR and translation output
-- [GPU-based canvas](https://koharu.rs/guides/canvas) with Photoshop-style tools, from Lasso and Magic Wand to Clone Stamp, and pen pressure, for cleanup, text placement, and page composition
-- [Multilingual text shaping and layout](https://koharu.rs/guides/typesetting) with automatic fitting, font fallback, vertical CJK, ruby, and right-to-left text
-- [PNG, JPEG, WebP, AVIF, JPEG XL, CBZ, PDF, and layered PSD export](https://koharu.rs/guides/export) for flattened delivery and layered editing
-- [Reader](https://koharu.rs/guides/reader) for reading a project as a book, two pages at a time
-- [Agent-driven workflow](https://koharu.rs/agent/projects) with an [MCP server](https://koharu.rs/agent/setup) for AI agents
+- Projects from PNG, JPEG, WebP, AVIF, and JPEG XL images, archives, and PDFs; long webtoon strips are cut into pages and embedded ICC profiles (such as Adobe RGB) are converted to sRGB
+- Gallery for finding series on built-in manga sites and opening a chapter as a project
+- Selective pipeline: run detection, OCR, translation, and inpainting at page or project scope, one undo step per stage and page
+- Detection, segmentation, and OCR for panels, speech bubbles, text, and sound effects, reading Japanese, Chinese, Korean, and English
+- Local GGUF inference and hosted providers for LLM translation, including ChatGPT, GitHub Copilot, and Grok sign-in
+- Generative inpainting for source-text removal and artwork reconstruction
+- GPU-based canvas with Photoshop-style tools (Lasso, Magic Wand, Clone Stamp, pen pressure) for cleanup, text placement, and page composition
+- Multilingual text shaping and layout: automatic fitting, font fallback, vertical CJK, ruby, and right-to-left text
+- Export to PNG, JPEG, WebP, AVIF, JPEG XL, CBZ, PDF, and layered PSD
+- Reader for reading a project as a book, two pages at a time
+- Agent-driven workflow with an MCP server for AI agents
 
-## Where each stage runs
+## Where inference runs
 
-Every vision stage — detection, recognition (OCR), and inpainting — has its own local/remote switch in Settings → Pipeline. Model choice stays separate from execution location: you pick *which model*, then *where it runs*.
+By default everything runs **locally**. Koharu ABC adds two remote modes; model choice and execution location are set independently per stage in **Settings → Pipeline**.
 
-| Mode | How it works | Use it when |
+| Mode | What happens | Best for |
 | --- | --- | --- |
-| **Local** (default) | The model runs on this machine, as upstream Koharu does | You have the GPU/VRAM for it |
-| **Per-stage remote** | That one stage's inference goes to a remote endpoint you set (base URL + optional model override) | Only some stages need a bigger GPU, or stages live on different machines |
-| **Whole-run remote** | The whole run (all stages) goes to a `koharu-server` processing server; pages are sent as snapshots and edits come back as undo steps | One server should do the entire job |
+| **Local** (default) | The model runs on this machine, exactly as upstream Koharu | You already have the GPU |
+| **Per-stage remote** | One stage's inference is sent to a server endpoint you configure (base URL, optional model override) | Only some stages need a bigger GPU, or stages live on different machines |
+| **Whole-run remote** | The entire run is sent to a processing server; pages go as snapshots, edits return as undo steps | One server does all the work |
 
-The processing server serves both modes:
+The processing server (`koharu-server`) serves both remote modes on one port:
 
-- Whole runs: `POST /v1/runs` plus `GET /v1/health` (upstream `koharu-server` wire)
+- Whole runs: `POST /v1/runs`, `GET /v1/health`
 - Per-stage inference: `POST /v1/detect`, `POST /v1/ocr`, `POST /v1/images/edits`, `GET /v1/models`
 
-Inpainting uses the OpenAI-compatible `POST /v1/images/edits` shape for generative and promptless models alike; promptless models (LaMa, MI-GAN, Manga Inpainting) are sent without a prompt. Any server implementing the same three endpoints works — including a standalone worker — as long as it returns contract-valid responses (detection masks are required; OCR answers must match the requested ids).
+Per-stage inpainting uses the OpenAI-compatible `/v1/images/edits` shape for generative and promptless models alike (promptless models such as LaMa are sent without a prompt). Any server implementing those three endpoints with contract-valid responses works — detection masks are required, and OCR answers must match the requested crop ids exactly.
 
-### Run the processing server
+When a stage is remote, no local model is loaded for it. Mixed setups (one stage remote, the rest local) work in a single run. Per-stage API keys are resolved from the OS credential store (`pipeline-detection`, `pipeline-ocr`, `pipeline-inpainting`), or from the environment on a server: `KOHARU_SECRET_PIPELINE_DETECTION`, `KOHARU_SECRET_PIPELINE_OCR`, `KOHARU_SECRET_PIPELINE_INPAINTING`.
+
+## Quick start
+
+### Desktop app
+
+Download a release build for Windows (x64), macOS (Apple silicon), or Linux (x86-64 / ARM64) from the [upstream releases page](https://github.com/koharu-rs/koharu/releases/latest), or build from source (see [Development](#development)). First launch and per-OS requirements are covered in [Installation](https://koharu.rs/installation).
+
+Create a project from images, an archive, or a PDF, then run the pipeline from the editor. Settings → Pipeline holds the model for each stage and, in this fork, its execution location.
+
+### Processing server (GPU host)
+
+Run the server on a machine with a GPU. It downloads its runtime packages (CUDA, libtorch, llama.cpp, stable-diffusion.cpp) into its store on first use, so keep that store on a persistent volume.
+
+With Docker (NVIDIA GPU):
+
+```bash
+docker build -t koharu-server .
+docker run --gpus all -p 47823:47823 \
+  -e KOHARU_SERVER_TOKEN=choose-a-token \
+  -v koharu-store:/root/.local/share \
+  koharu-server
+```
+
+Without Docker, from a source checkout:
 
 ```bash
 cargo run --release -p koharu-server -- --bind 0.0.0.0:47823
 ```
 
-On a server host, inference runs on that machine's GPU through the same model cache runs use. Set `KOHARU_SERVER_TOKEN` to require `Authorization: Bearer …` on every route (required automatically when binding beyond loopback). Then point the desktop app at it: Settings → Pipeline → Processing server (whole run), or toggle a single stage to **Run remotely** and enter the base URL (the service root, its `/v1`, or the full endpoint path all work). Per-stage API keys come from the OS credential store (`pipeline-detection`, `pipeline-ocr`, `pipeline-inpainting`) or, on a server, the environment (`KOHARU_SECRET_PIPELINE_DETECTION`, `KOHARU_SECRET_PIPELINE_OCR`, `KOHARU_SECRET_PIPELINE_INPAINTING`).
+Set `KOHARU_SERVER_TOKEN` to require `Authorization: Bearer <token>` on every route; binding beyond loopback without a token is refused. Then in the desktop app, Settings → Pipeline → **Processing server** for whole runs, or toggle one stage to **Run remotely** and enter the server address (the root, its `/v1`, or a full endpoint path all work) for per-stage execution.
 
-## Hardware Acceleration
+## Hardware acceleration
 
-Koharu supports CUDA on Windows and Linux, ROCm / HIP on x86-64 Windows and Linux, Metal on Apple silicon, and Vulkan on Windows and Linux out of the box. See [Runtime and hardware requirements](https://koharu.rs/hardware) for model-specific guidance.
+Koharu supports CUDA (Windows/Linux, Turing-class GPU or newer, R580+ driver), ROCm/HIP (supported AMD GPUs on Windows/Linux), Metal (Apple silicon), and Vulkan (Windows/Linux; some models still fall back to CPU). See [Runtime and hardware requirements](https://koharu.rs/hardware) and the [CUDA](https://docs.nvidia.com/datacenter/tesla/drivers/cuda-toolkit-driver-and-architecture-matrix.html) / [ROCm](https://rocm.docs.amd.com/en/docs-10.2.0/compatibility/compatibility-matrix.html) compatibility matrices for exact support.
 
-### CUDA
+## Models
 
-CUDA 13 requires an NVIDIA Turing-class or newer GPU and an R580 or newer driver. Check NVIDIA's official [CUDA toolkit, driver, and architecture matrix](https://docs.nvidia.com/datacenter/tesla/drivers/cuda-toolkit-driver-and-architecture-matrix.html) and install the [latest NVIDIA driver](https://www.nvidia.com/en-us/drivers/).
+Model catalogs are shared with upstream Koharu.
 
-### ROCm / HIP
+**Detection** — [Koharu Layout HighRes](https://huggingface.co/mayocream/koharu-layout-highres) finds panels, speech bubbles, text, and sound effects with a mask over each text's glyphs.
 
-ROCm 10.2 support depends on the exact AMD GPU, operating system, and driver combination. Check AMD's official [ROCm 10.2.0 compatibility matrix](https://rocm.docs.amd.com/en/docs-10.2.0/compatibility/compatibility-matrix.html) and install a compatible [AMD driver](https://www.amd.com/en/support).
+**OCR** — [manga-ocr-ar-experimental](https://huggingface.co/muscgab/manga-ocr-ar-experimental), [Baberu OCR](https://huggingface.co/genshiai-daichi/baberu-ocr), [Hayai OCR](https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova), [PaddleOCR-VL 1.8 manga](https://huggingface.co/mayocream/PaddleOCR-VL-1.8-manga-GGUF).
 
-### Metal
+**Inpainting** — [LaMa](https://huggingface.co/mayocream/lama-manga), [FLUX.3 Image Klein](https://huggingface.co/unsloth/flux-3-image-klein-GGUF), [Qwen-Image 2.1 Turbo](https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF), [Qwen-Image 2.1 Uncensored](https://huggingface.co/chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized), [Ideogram 4.6 dev](https://huggingface.co/leejet/Ideogram-4.6-dev-GGUF).
 
-Metal is available on Apple silicon Macs.
-
-### Vulkan
-
-Vulkan is available on Windows and Linux as an alternative to CUDA and ROCm / HIP. With Vulkan, some models still fall back to the CPU, which is slower.
-
-## Machine Learning Models
-
-Koharu uses separate models for detection, OCR, inpainting, and translation. [Vision and inpainting](https://koharu.rs/models/vision) and [translation](https://koharu.rs/models/translation) have separate model settings.
-
-### Computer Vision Models
-
-Detection, OCR, and inpainting models are selected separately.
-
-#### Detection and Layout
-
-The detection model finds panels, speech bubbles, text, and sound effects, with a mask over each text's glyphs.
-
-- [Koharu Layout HighRes](https://huggingface.co/mayocream/koharu-layout-highres)
-
-#### OCR
-
-OCR reads source text from detected regions.
-
-- [manga-ocr-ar-experimental](https://huggingface.co/muscgab/manga-ocr-ar-experimental)
-- [Baberu OCR](https://huggingface.co/genshiai-daichi/baberu-ocr)
-- [Hayai OCR](https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova)
-- [PaddleOCR-VL 1.8 manga](https://huggingface.co/mayocream/PaddleOCR-VL-1.8-manga-GGUF)
-
-#### Inpainting
-
-Inpainting reconstructs the image behind source text before the translation is rendered.
-
-- [LaMa](https://huggingface.co/mayocream/lama-manga)
-- [FLUX.3 Image Klein](https://huggingface.co/unsloth/flux-3-image-klein-GGUF)
-- [Qwen-Image 2.1 Turbo](https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF)
-- [Qwen-Image 2.1 Uncensored](https://huggingface.co/chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized)
-- [Ideogram 4.6 dev](https://huggingface.co/leejet/Ideogram-4.6-dev-GGUF)
-
-### Large Language Models
-
-Translation can use a local language model or a remote API.
-
-#### Translation Models
-
-- [Index-Translate](https://huggingface.co/collections/IndexTeam/index-translate): 2B, 9B, 35B-A3B preview
-- [Hy-MT3](https://huggingface.co/collections/tencent/hy-mt3): 1.8B, 7B, 30B-A3B
-- [PLaMo 3 Translate](https://huggingface.co/collections/pfnet/plamo-3-translate): 0.8B, 2B, 8B, 31B
-- [Sakura](https://huggingface.co/SakuraLLM/Sakura-14B-Qwen3-v2.0beta1-GGUF): 14B v2.0 beta
-
-#### General-Purpose Local Models
-
-- [Gemma 4 QAT](https://huggingface.co/collections/unsloth/gemma-4-qat): E2B, E4B, 12B, 26B-A4B, 31B
-- [Qwen 3.5](https://huggingface.co/collections/unsloth/qwen35): 0.8B, 2B, 4B, 9B, 27B, 35B-A3B
-- [Qwen 3.6](https://huggingface.co/collections/unsloth/qwen36): 27B, 35B-A3B
-- [Qwen 3.8](https://huggingface.co/collections/unsloth/qwen38): 27B
-- [Qwen 4](https://huggingface.co/collections/unsloth/qwen4): 35B-A3B
-- [Muse Glimmer 1.5](https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF): 30B
-- [Inkling 2 Mini](https://huggingface.co/unsloth/Inkling-2-Mini-GGUF): 26B-A5B
-
-#### Uncensored Local Models
-
-[HauhauCS](https://huggingface.co/HauhauCS)'s uncensored Gemma 4 (E2B, E4B, 12B, 26B-A4B, 31B), Qwen 3.5 (2B, 4B, 9B), Qwen 3.6 (27B, 35B-A3B), Qwen 3.8 (27B), and Qwen 4 (35B-A3B), and [AtomicChat](https://huggingface.co/AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF)'s uncensored Muse Glimmer 1.5 (30B).
-
-#### Cloud Providers (BYOK)
-
-Hosted LLM providers with an API key: [OpenAI](https://platform.openai.com/), [Anthropic](https://www.anthropic.com/api), [Google Gemini](https://ai.google.dev/), [xAI](https://docs.x.ai/developers), [DeepSeek](https://platform.deepseek.com/), [MiniMax](https://platform.minimax.io/), [Moonshot AI](https://platform.kimi.ai/), [Z.ai](https://docs.z.ai/), [Mistral AI](https://docs.mistral.ai/), [Xiaomi MiMo](https://platform.xiaomimimo.com/), [Cohere](https://docs.cohere.com/), [OpenRouter](https://openrouter.ai/), [OpenCode Zen](https://opencode.ai/zen), [OpenCode Go](https://opencode.ai/go), [Groq](https://console.groq.com/docs), [Together AI](https://docs.together.ai/), [Hugging Face](https://huggingface.co/docs/inference-providers), [Venice](https://docs.venice.ai/), and [Doubleword](https://docs.doubleword.ai/).
-
-Subscriptions with sign-in: ChatGPT, [GitHub Copilot](https://github.com/features/copilot), and Grok with a SuperGrok or X Premium plan.
-
-#### Self-Hosted Providers
-
-Ollama and LM Studio, at their local addresses or a base URL you set, and one OpenAI-compatible endpoint at its base URL.
-
-## Installation
-
-Download release builds from the [releases page](https://github.com/koharu-rs/koharu/releases/latest) of upstream Koharu, or build locally (see Development). [Installation requirements and first launch](https://koharu.rs/installation) vary by operating system.
-
-Builds are available for Windows (x64), macOS (Apple silicon), and Linux (x86-64 and ARM64).
-
-### WinGet
-
-Install on Windows with [winget](https://learn.microsoft.com/en-us/windows/package-manager/winget/):
-
-```bash
-winget install --id mayocream.koharu
-```
-
-### Homebrew
-
-Install on macOS with [Homebrew](https://brew.sh/):
-
-```bash
-brew install --cask koharu
-```
-
-> [!NOTE]
-> The packages above install upstream Koharu. Koharu ABC changes are built from source for now.
-
-## Troubleshooting
-
-Startup, runtime, model, and provider errors are covered in [Troubleshooting](https://koharu.rs/reference/troubleshooting). Koharu writes a log file of its INFO messages and above; its location is listed in [Formats and data](https://koharu.rs/reference/data#logs). Set `RUST_LOG` to `debug` or `trace` for verbose logs in a terminal:
-
-```bash
-# macOS / Linux
-RUST_LOG=debug koharu
-# Windows (PowerShell)
-$env:RUST_LOG="debug"; koharu.exe
-```
+**Translation** — local GGUF models ([Index-Translate](https://huggingface.co/collections/IndexTeam/index-translate), [Hy-MT3](https://huggingface.co/collections/tencent/hy-mt3), [PLaMo 3 Translate](https://huggingface.co/collections/pfnet/plamo-3-translate), [Sakura](https://huggingface.co/SakuraLLM/Sakura-14B-Qwen3-v2.0beta1-GGUF), Gemma 4 QAT, Qwen 3.5/3.6/3.8/4, Muse Glimmer 1.5, Inkling 2 Mini, and uncensored variants) or hosted providers with your own API key (OpenAI, Anthropic, Google Gemini, xAI, DeepSeek, MiniMax, Moonshot AI, Z.ai, Mistral AI, Xiaomi MiMo, Cohere, OpenRouter, OpenCode Zen/Go, Groq, Together AI, Hugging Face, Venice, Doubleword), ChatGPT / GitHub Copilot / Grok sign-in, or self-hosted Ollama, LM Studio, and any OpenAI-compatible endpoint. See [Vision and inpainting](https://koharu.rs/models/vision) and [Translation](https://koharu.rs/models/translation).
 
 ## Development
 
-Platform dependencies and validation commands for local builds are listed in [Development Setup](https://koharu.rs/development/setup).
+Development happens in this checkout: Rust workspace (`crates/`), the Tauri desktop shell and Next.js frontend (`packages/koharu`), generated IPC bindings (`packages/ipc`), and the processing server (`crates/koharu-server`). The pipeline runs stages through a scheduler onto one GPU thread; remote stages skip model loading entirely, reusing the same writeback paths as local runs.
 
 ### Prerequisites
 
-- [Rust](https://www.rust-lang.org/tools/install) 1.97.1 or later (Rust 2024 edition)
-- [Bun](https://bun.sh/) 1.3.14 or later
-- [LLVM](https://llvm.org/) 22.1.8 or later
-- [CMake](https://cmake.org/), and [Ninja](https://ninja-build.org/) on Windows
-- [NASM](https://www.nasm.us/) on x86-64 (the workspace `image` dependency enables its `nasm` feature; a full build fails without it)
+- Rust 1.97.1+ (2024 edition) — `rustup` recommended
+- Bun 1.3.14+
+- LLVM 22.1.8+ and CMake; Ninja on Windows
+- NASM on x86-64 (the workspace `image` dependency enables its `nasm` feature; builds fail without it)
+- Tauri platform dependencies per [Development Setup](https://koharu.rs/development/setup)
 
-### Install dependencies
+### Setup and run
 
 ```bash
-bun install
+bun install     # installs JS deps; postinstall also installs tauri-cli + cargo-gc via cargo
+bun dev         # desktop app in dev mode (cargo-gc tauri dev); frees port 3000 first via predev
 ```
 
-### Development
+For the frontend alone:
 
 ```bash
-bun dev
+cd packages/koharu && bun run dev    # Next.js dev server on port 3000
+```
+
+For the processing server alone:
+
+```bash
+cargo run --release -p koharu-server -- --bind 127.0.0.1:47823
 ```
 
 ### Build
 
-```bash
-bun run build
-```
-
-The executable is written to `target/release`.
-
-### Tests
+Desktop app:
 
 ```bash
-bun run test                                   # frontend (vitest)
-cargo test -p koharu-pipeline -p koharu-server # Rust pipeline + server
+bun run build   # cargo tauri build --no-bundle; binary in target/release
 ```
 
-Frontend tests need `NODE_ENV=development` when run directly:
+Processing server (as in the Dockerfile):
+
+```bash
+cargo build --release --locked -p koharu-server
+# or: docker build -t koharu-server .
+```
+
+### Test and lint
+
+```bash
+bun run test          # frontend vitest suite
+bun run lint          # oxlint over @koharu/* packages
+cargo fmt -- --check
+cargo check
+cargo clippy -- -D warnings
+cargo test --workspace --tests
+```
+
+Frontend tests must run from `packages/koharu` with `NODE_ENV=development`:
 
 ```bash
 cd packages/koharu && NODE_ENV=development bunx vitest run
 ```
 
-One upstream frontend test (`updater.test.tsx`, Markdown release-notes rendering) currently fails on this tree and on pristine upstream alike; it is unrelated to the remote-execution changes.
+Known pre-existing failures inherited from upstream at the rebase point (also failing on pristine upstream): the `koharu-agent` tool-schema context-budget test, the `koharu-scene` opening round-trip key-order test, and the frontend `updater.test.tsx` Markdown rendering test. Everything else — including the per-stage remote client, server routes, preferences UI, and config parsing covered by this fork's added suites — passes.
+
+### IPC bindings
+
+`packages/ipc/src/protocol.ts` is generated from the Rust command types. After changing command or config types, regenerate and format it:
+
+```bash
+cargo run -p koharu-desktop --bin ipc
+bun run format
+```
+
+Do not hand-edit the generated file; change the Rust type and regenerate.
+
+### CI
+
+GitHub Actions run two workflows on every push to `main` and pull request: **Lint** (Rust fmt/check/clippy `-D warnings`, UI lint) and **Test** (Rust workspace tests, UI vitest). There is intentionally no release or PR automation in this fork yet.
+
+## Troubleshooting
+
+See upstream [Troubleshooting](https://koharu.rs/reference/troubleshooting) for startup, runtime, model, and provider errors. Koharu logs INFO and above to a file (location in [Formats and data](https://koharu.rs/reference/data#logs)); for verbose logs run with `RUST_LOG=debug` (macOS/Linux) or `$env:RUST_LOG="debug"` (Windows PowerShell).
 
 ## Sponsorship
 
-If Koharu is useful in your workflow, consider sponsoring the upstream project.
+If Koharu is useful in your workflow, consider sponsoring the upstream project: [GitHub Sponsors](https://github.com/sponsors/mayocream) · [Patreon](https://www.patreon.com/mayocream).
 
-- [GitHub Sponsors](https://github.com/sponsors/mayocream)
-- [Patreon](https://www.patreon.com/mayocream)
+## Contributors
 
-
-## Contributors ❤️
-
-Thanks to all the upstream contributors who have made Koharu better!
+Thanks to all upstream contributors who made Koharu better: [contributor graph](https://github.com/koharu-rs/koharu/graphs/contributors).
 
 <a href="https://github.com/koharu-rs/koharu/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=koharu-rs/koharu" />
 </a>
 
-## License and Attribution
+## License and attribution
 
-Koharu ABC is a fork of [chynggi/koharu-ft](https://github.com/chynggi/koharu-ft), which is a fork of [koharu-rs/koharu](https://github.com/koharu-rs/koharu) by Mayo Takanashi and contributors. The upstream MIT/Apache dual license applies to this fork as well.
+Koharu ABC is a fork of [chynggi/koharu-ft](https://github.com/chynggi/koharu-ft), which is a fork of [koharu-rs/koharu](https://github.com/koharu-rs/koharu) by Mayo Takanashi and contributors. Copyright 2025-2026 Mayo Takanashi and Koharu contributors.
 
-Copyright 2025-2026 Mayo Takanashi and Koharu contributors.
-
-Koharu is dual-licensed under the [MIT License](LICENSE-MIT) or the
-[Apache License, Version 2.0](LICENSE-APACHE), at your option.
+Koharu is dual-licensed under the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your option.
