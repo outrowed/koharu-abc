@@ -315,7 +315,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{Event, Outcome, Stage, Target};
+    use crate::{Area, Event, Onto, Outcome, Stage, Target};
 
     /// A project of one blank page, with no scan, so detection loads no
     /// model, in a folder removed with it.
@@ -365,5 +365,77 @@ mod tests {
             .expect_err("no such run");
         assert!(error.to_string().contains("999"), "{error}");
         assert!(asked.elapsed() < Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn a_request_that_cannot_plan_is_rejected_before_queuing() {
+        let (_dir, session) = project().expect("a project");
+        let page = session
+            .lock()
+            .project()
+            .pages()
+            .next()
+            .expect("a page")
+            .id;
+        let request = Request {
+            target: Target::Area {
+                page,
+                area: Area {
+                    rect: koharu_scene::Rect {
+                        x: 0,
+                        y: 0,
+                        width: 2,
+                        height: 1,
+                    },
+                    pixels: vec![255],
+                },
+                prompt: None,
+                onto: Onto::New,
+            },
+            stages: BTreeSet::from([Stage::Inpaint]),
+            config: None,
+        };
+        let pipeline = Pipeline::new(PipelineConfig::default());
+        let error = pipeline.run(session, request).expect_err("rejected");
+        assert!(error.to_string().contains("pixels"), "{error}");
+        assert!(pipeline.told().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_blank_page_runs_detection_recognition_and_inpainting_to_done(
+    ) {
+        let (_dir, session) = project().expect("a project");
+        let pipeline = Pipeline::new(PipelineConfig::default());
+        let request = Request {
+            target: Target::Project,
+            stages: BTreeSet::from([Stage::Detect, Stage::Recognize, Stage::Inpaint]),
+            config: None,
+        };
+        let run = pipeline.run(session, request).expect("the run starts");
+        let history = pipeline
+            .history(run, Duration::from_secs(5))
+            .await
+            .expect("a history");
+        assert_eq!(
+            history.first(),
+            Some(&Event::Queued { run, steps: 3 })
+        );
+        assert_eq!(
+            history.last(),
+            Some(&Event::Ended {
+                run,
+                outcome: Outcome::Done,
+            })
+        );
+        assert_eq!(
+            history
+                .iter()
+                .filter(|event| matches!(event, Event::Finished { .. }))
+                .count(),
+            3
+        );
+        assert!(!history
+            .iter()
+            .any(|event| matches!(event, Event::Failed { .. })));
     }
 }

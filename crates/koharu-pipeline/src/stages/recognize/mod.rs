@@ -253,3 +253,264 @@ fn blank(crop: &mut RgbImage, rect: Rect, own: LayerId, masks: &[(LayerId, Rect,
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{io::Cursor, sync::Arc};
+
+    use image::{ImageFormat, Rgb};
+    use koharu_scene::{Content, Created, Edit, Hash, Meta, PageId, Session};
+    use parking_lot::Mutex;
+    use petgraph::stable_graph::NodeIndex;
+    use tokio_util::sync::CancellationToken;
+
+    use super::*;
+    use crate::RunId;
+
+    fn member(session: Arc<Mutex<Session>>, page: PageId) -> Member {
+        Member {
+            run: RunId(0),
+            job: NodeIndex::new(0),
+            page,
+            index: 0,
+            blocks: None,
+            session,
+            cancel: CancellationToken::new(),
+            started: Default::default(),
+        }
+    }
+
+    fn layer_ids(change: &koharu_scene::Change) -> Vec<LayerId> {
+        change
+            .created
+            .iter()
+            .filter_map(|created| match created {
+                Created::Layer { id, label: Some(label) }
+                    if !label.contains('.') =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn model_name_is_the_remote_services_id_for_each_recognizer() {
+        assert_eq!(model_name(Recognizer::MangaOcrAr), "manga-ocr-ar");
+        assert_eq!(model_name(Recognizer::MangaOcrCptFlex), "manga-ocr-cpt-flex");
+        assert_eq!(model_name(Recognizer::BaberuOcr), "baberu-ocr");
+        assert_eq!(model_name(Recognizer::HayaiOcr), "hayai-ocr");
+        assert_eq!(model_name(Recognizer::PaddleOcrVl), "paddleocr-vl");
+    }
+
+    #[test]
+    fn blank_replaces_only_the_other_blocks_mask_with_the_median() {
+        let colors = [
+            [10u8, 11, 12],
+            [30, 31, 32],
+            [90, 91, 92],
+            [70, 71, 72],
+        ];
+        let mut crop = RgbImage::from_fn(4, 1, |x, _| Rgb(colors[x as usize]));
+        let rect = Rect {
+            x: 10,
+            y: 20,
+            width: 4,
+            height: 1,
+        };
+        let own = LayerId(uuid::Uuid::from_u128(1));
+        let other = LayerId(uuid::Uuid::from_u128(2));
+        let mask = |pixels: &[(u32, u8)]| {
+            let mut mask = GrayImage::new(4, 1);
+            for &(x, value) in pixels {
+                mask.put_pixel(x, 0, Luma([value]));
+            }
+            mask
+        };
+        let masks = vec![
+            (own, rect, mask(&[(0, 255), (1, 255)])),
+            (other, rect, mask(&[(1, 255), (2, 255)])),
+        ];
+        blank(&mut crop, rect, own, &masks);
+        // The median of [10, 30, 90, 70] is the value at index 2: 70.
+        assert_eq!(crop.get_pixel(0, 0), &Rgb(colors[0]));
+        assert_eq!(crop.get_pixel(1, 0), &Rgb(colors[1]));
+        assert_eq!(crop.get_pixel(2, 0), &Rgb([70, 71, 72]));
+        assert_eq!(crop.get_pixel(3, 0), &Rgb(colors[3]));
+    }
+
+    #[test]
+    fn blank_clips_a_neighbours_mask_that_starts_outside_the_crop() {
+        let mut crop = RgbImage::from_fn(2, 2, |x, y| {
+            let value = [10u8, 20, 30, 40][(y * 2 + x) as usize];
+            Rgb([value, value, value])
+        });
+        let rect = Rect {
+            x: 5,
+            y: 6,
+            width: 2,
+            height: 2,
+        };
+        let own = LayerId(uuid::Uuid::from_u128(1));
+        let other = LayerId(uuid::Uuid::from_u128(2));
+        let mask = GrayImage::from_pixel(2, 2, Luma([255]));
+        let at = Rect {
+            x: 4,
+            y: 5,
+            width: 2,
+            height: 2,
+        };
+        blank(&mut crop, rect, own, &[(other, at, mask)]);
+        // Only the mask's lower-right pixel lies over the crop, at its top
+        // left; the median of [10, 20, 30, 40] is 30.
+        assert_eq!(crop.get_pixel(0, 0), &Rgb([30, 30, 30]));
+        assert_eq!(crop.get_pixel(1, 0), &Rgb([20, 20, 20]));
+        assert_eq!(crop.get_pixel(0, 1), &Rgb([30, 30, 30]));
+        assert_eq!(crop.get_pixel(1, 1), &Rgb([40, 40, 40]));
+    }
+
+    #[test]
+    fn blank_handles_an_empty_crop() {
+        let mut crop = RgbImage::new(0, 0);
+        let rect = Rect {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+        };
+        let own = LayerId(uuid::Uuid::from_u128(1));
+        blank(&mut crop, rect, own, &[(own, rect, GrayImage::new(0, 0))]);
+        assert_eq!(crop.dimensions(), (0, 0));
+    }
+
+    #[test]
+    fn crops_without_a_scan_returns_none() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut session =
+            Session::create(dir.path().join("test.khr"), Meta::default())?;
+        session.apply(Edit {
+            label: "test".to_owned(),
+            ops: serde_json::from_value(serde_json::json!([
+                {"op": "add_page", "id": "$p", "index": 0, "size": {"width": 32, "height": 32}},
+                {"op": "add_layer", "id": "$b", "page": "$p", "index": 0, "layer": {
+                    "kind": "block",
+                    "source": {"frame": {"box": {"bounds": {"x": 0.0, "y": 0.0, "width": 8.0, "height": 8.0}}}},
+                }},
+            ]))?,
+        })?;
+        let page = session.project().pages().next().expect("a page").id;
+        let member = self::member(Arc::new(Mutex::new(session)), page);
+        assert!(crops(&member)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn crops_reads_each_blocks_frame_and_blanks_a_neighbours_mask() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut png = Vec::new();
+        RgbImage::from_fn(32, 32, |x, y| Rgb([x as u8, y as u8, 0]))
+            .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)?;
+        let hash = Hash::of(&png);
+        let mut session =
+            Session::create(dir.path().join("test.khr"), Meta::default())?;
+        let change = session.apply(Edit {
+            label: "test".to_owned(),
+            ops: serde_json::from_value(serde_json::json!([
+                {"op": "add_file", "bytes": png},
+                {"op": "add_page", "id": "$p", "index": 0, "background": hash},
+                {"op": "add_layer", "id": "$a", "page": "$p", "index": 0, "layer": {
+                    "kind": "block",
+                    "source": {"frame": {"box": {"bounds": {"x": 0.0, "y": 0.0, "width": 8.0, "height": 8.0}}}},
+                }},
+                {"op": "write_pixels", "layer": "$a.mask",
+                    "rect": {"x": 0, "y": 0, "width": 4, "height": 4},
+                    "pixels": vec![255u8; 16]},
+                {"op": "add_layer", "id": "$b", "page": "$p", "index": 1, "layer": {
+                    "kind": "block",
+                    "source": {"frame": {"box": {"bounds": {"x": 4.0, "y": 4.0, "width": 8.0, "height": 8.0}}}},
+                }},
+                {"op": "write_pixels", "layer": "$b.mask",
+                    "rect": {"x": 5, "y": 5, "width": 2, "height": 2},
+                    "pixels": vec![255u8; 4]},
+            ]))?,
+        })?;
+        let ids = layer_ids(&change);
+        assert_eq!(ids.len(), 2);
+        let page = session.project().pages().next().expect("a page").id;
+        let member = self::member(Arc::new(Mutex::new(session)), page);
+        let crops = crops(&member)?.expect("two crops");
+        assert_eq!(crops.len(), 2);
+        let a = crops
+            .iter()
+            .find(|(id, _)| *id == ids[0])
+            .expect("the first block");
+        let a = a.1.to_rgb8();
+        assert_eq!(a.dimensions(), (8, 8));
+        assert_eq!(a.get_pixel(0, 0), &Rgb([0, 0, 0]));
+        // The other block's mask covers page pixel (5, 5); the crop's median
+        // is x=4, y=4, black.
+        assert_eq!(a.get_pixel(5, 5), &Rgb([4, 4, 0]));
+        let b = crops
+            .iter()
+            .find(|(id, _)| *id == ids[1])
+            .expect("the second block");
+        let b = b.1.to_rgb8();
+        assert_eq!(b.dimensions(), (8, 8));
+        // Its own mask keeps its pixel.
+        assert_eq!(b.get_pixel(1, 1), &Rgb([5, 5, 0]));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn write_sets_a_writable_blocks_source_and_ocr_provenance() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut session =
+            Session::create(dir.path().join("test.khr"), Meta::default())?;
+        let change = session.apply(Edit {
+            label: "test".to_owned(),
+            ops: serde_json::from_value(serde_json::json!([
+                {"op": "add_page", "id": "$p", "index": 0, "size": {"width": 100, "height": 100}},
+                {"op": "add_layer", "id": "$open", "page": "$p", "index": 0, "layer": {"kind": "block"}},
+                {"op": "add_layer", "id": "$locked", "page": "$p", "index": 1, "layer": {"kind": "block"}},
+                {"op": "update_layer", "layer": "$locked", "patch": {"locked": true}},
+            ]))?,
+        })?;
+        let ids = layer_ids(&change);
+        assert_eq!(ids.len(), 2);
+        let page = session.project().pages().next().expect("a page").id;
+        let session = Arc::new(Mutex::new(session));
+        let member = self::member(session.clone(), page);
+        write(
+            &member,
+            Recognizer::MangaOcrAr,
+            vec![
+                (ids[0], "にゃー".to_owned()),
+                (ids[1], "にゃん".to_owned()),
+            ],
+        )
+        .await?;
+        let session = session.lock();
+        let project = session.project();
+        let open = project.layer(ids[0])?;
+        let Content::Block(block) = &open.content else {
+            panic!("a block");
+        };
+        assert_eq!(block.source.content.text(), "にゃー");
+        assert_eq!(block.source.language.to_string(), "ja");
+        let ocr = open
+            .attributes
+            .get("c2pa")
+            .and_then(|attributes| attributes.get("ocr"))
+            .expect("OCR provenance");
+        assert_eq!(ocr["action"], "c2pa.created");
+        assert_eq!(ocr["softwareAgent"]["name"], "Manga OCR AR");
+        let locked = project.layer(ids[1])?;
+        let Content::Block(block) = &locked.content else {
+            panic!("a block");
+        };
+        assert_eq!(block.source.content.text(), "");
+        assert!(locked.attributes.is_empty());
+        Ok(())
+    }
+}

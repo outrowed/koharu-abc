@@ -398,7 +398,14 @@ impl Scheduler {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
+    use koharu_scene::{Edit, Meta, Session};
+    use parking_lot::Mutex;
+    use serde_json::json;
+
     use super::*;
+    use crate::{Target, stage_remote::RemoteEndpointConfig};
 
     #[test]
     fn interactive_runs_go_first_then_the_oldest_page_in_stage_order() {
@@ -420,5 +427,107 @@ mod tests {
             ..pages
         };
         assert!(interactive < pages && pages < next_stage && next_stage < later);
+    }
+
+    fn session() -> anyhow::Result<(tempfile::TempDir, Arc<Mutex<Session>>)> {
+        let dir = tempfile::tempdir()?;
+        let mut session = Session::create(dir.path().join("test.khr"), Meta::default())?;
+        session.apply(Edit {
+            label: "test".to_owned(),
+            ops: vec![serde_json::from_value(json!({
+                "op": "add_page", "index": 0, "size": {"width": 100, "height": 100},
+            }))?],
+        })?;
+        Ok((dir, Arc::new(Mutex::new(session))))
+    }
+
+    fn run(
+        id: RunId,
+        session: Arc<Mutex<Session>>,
+        config: PipelineConfig,
+        stages: &BTreeSet<Stage>,
+    ) -> anyhow::Result<Run> {
+        let project = session.lock().project();
+        let plan = Plan::new(&project, &Target::Project, stages)?;
+        Ok(Run::new(id, session, project.id(), config, plan, stages))
+    }
+
+    fn scheduler(
+        config: PipelineConfig,
+        runs: Vec<Run>,
+        permits: usize,
+    ) -> (Scheduler, mpsc::UnboundedSender<Command>) {
+        let (sender, commands) = mpsc::unbounded_channel();
+        let scheduler = Scheduler {
+            commands,
+            events: Events::new(),
+            gpu: Gpu::spawn(Handle::current()),
+            config: Arc::new(RwLock::new(config)),
+            runs,
+            ahead: Arc::new(Semaphore::new(permits)),
+            tasks: JoinSet::new(),
+            running: HashMap::new(),
+            conversations: Conversations::default(),
+            idle: None,
+        };
+        (scheduler, sender)
+    }
+
+    fn only_job(run: &Run) -> bool {
+        let job = run.graph.node_indices().next().expect("one job");
+        run.graph[job].running
+    }
+
+    #[tokio::test]
+    async fn admit_starts_a_hosted_translation_without_a_page_permit() -> anyhow::Result<()> {
+        let (_dir, session) = session()?;
+        let mut config = PipelineConfig::default();
+        config.translator.model = "openai/gpt-4o".to_owned();
+        let stages = BTreeSet::from([Stage::Translate]);
+        let run = run(RunId(0), session, config, &stages)?;
+        let (mut scheduler, _sender) = scheduler(PipelineConfig::default(), vec![run], 0);
+        scheduler.admit();
+        assert_eq!(scheduler.running.len(), 1);
+        assert!(only_job(&scheduler.runs[0]));
+        assert_eq!(scheduler.ahead.available_permits(), 0);
+        while let Some(joined) = scheduler.tasks.join_next_with_id().await {
+            scheduler.done(joined);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn admit_starts_a_remote_recognizer_without_a_page_permit() -> anyhow::Result<()> {
+        let (_dir, session) = session()?;
+        let mut config = PipelineConfig::default();
+        config.recognizer.remote = Some(RemoteEndpointConfig {
+            base_url: "http://gpu.example:8000/v1".to_owned(),
+            model: None,
+        });
+        let stages = BTreeSet::from([Stage::Recognize]);
+        let run = run(RunId(0), session, config, &stages)?;
+        let (mut scheduler, _sender) = scheduler(PipelineConfig::default(), vec![run], 0);
+        scheduler.admit();
+        assert_eq!(scheduler.running.len(), 1);
+        assert!(only_job(&scheduler.runs[0]));
+        assert_eq!(scheduler.ahead.available_permits(), 0);
+        while let Some(joined) = scheduler.tasks.join_next_with_id().await {
+            scheduler.done(joined);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn admit_holds_a_local_stage_back_when_no_page_permit_is_free(
+    ) -> anyhow::Result<()> {
+        let (_dir, session) = session()?;
+        let stages = BTreeSet::from([Stage::Recognize]);
+        let run = run(RunId(0), session, PipelineConfig::default(), &stages)?;
+        let (mut scheduler, _sender) = scheduler(PipelineConfig::default(), vec![run], 0);
+        scheduler.admit();
+        assert!(scheduler.running.is_empty());
+        assert!(!only_job(&scheduler.runs[0]));
+        assert_eq!(scheduler.ready().len(), 1);
+        Ok(())
     }
 }
