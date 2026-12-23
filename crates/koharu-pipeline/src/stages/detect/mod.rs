@@ -298,12 +298,27 @@ fn is_part(layer: &Layer) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::{io::Cursor, sync::Arc};
+
     use anyhow::{Context as _, Result, bail};
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use image::{ImageFormat, Rgb, RgbImage};
     use koharu_ml::koharu_layout_highres::{Kind, Lettering, Mask};
-    use koharu_scene::{Edit, LayerId, Session};
+    use koharu_scene::{Edit, Hash, LayerId, Op, Session};
+    use parking_lot::Mutex;
+    use petgraph::stable_graph::NodeIndex;
     use serde_json::json;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio_util::sync::CancellationToken;
 
     use super::*;
+    use crate::{
+        Event, RunId,
+        event::Events,
+        gpu::Gpu,
+        scheduler::{Mode, Priority},
+        stages::Member,
+    };
 
     /// The new parts go over the bottom raster, where the old ones were.
     #[test]
@@ -382,6 +397,290 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert!(found.contains(&kept) && !found.contains(&beside));
         assert!(session.project().page(page)?.bottom_raster().is_some());
+        Ok(())
+    }
+
+    fn form_field(body: &[u8], name: &str) -> Option<String> {
+        let text = String::from_utf8_lossy(body);
+        let marker = format!("name=\"{name}\"");
+        let start = text.find(marker.as_str())? + marker.len();
+        let rest = &text[start..];
+        let value = rest.split_once("\r\n\r\n")?.1;
+        let end = value.find("\r\n--").unwrap_or(value.len());
+        Some(value[..end].to_owned())
+    }
+
+    fn decode_chunked(mut raw: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        loop {
+            let Some(line_end) = raw.windows(2).position(|window| window == b"\r\n") else {
+                break;
+            };
+            let line = String::from_utf8_lossy(&raw[..line_end]);
+            let size = usize::from_str_radix(line.trim().split(';').next().unwrap_or(""), 16)
+                .unwrap_or(0);
+            raw = &raw[line_end + 2..];
+            if size == 0 || raw.len() < size {
+                break;
+            }
+            out.extend_from_slice(&raw[..size]);
+            raw = &raw[size..];
+            if raw.starts_with(b"\r\n") {
+                raw = &raw[2..];
+            }
+        }
+        out
+    }
+
+    async fn read_request(stream: &mut tokio::net::TcpStream) -> (String, Vec<u8>) {
+        let mut buffer = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let header_end = loop {
+            let read = stream.read(&mut chunk).await.expect("a request");
+            assert!(read > 0, "the request closed before its headers");
+            buffer.extend_from_slice(&chunk[..read]);
+            if let Some(at) = buffer
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+            {
+                break at;
+            }
+        };
+        let head = String::from_utf8_lossy(&buffer[..header_end]).into_owned();
+        let mut body = buffer[header_end + 4..].to_vec();
+        let length = head.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            if name.trim().eq_ignore_ascii_case("content-length") {
+                value.trim().parse::<usize>().ok()
+            } else {
+                None
+            }
+        });
+        match length {
+            Some(length) => {
+                while body.len() < length {
+                    let read = stream.read(&mut chunk).await.expect("a request body");
+                    if read == 0 {
+                        break;
+                    }
+                    body.extend_from_slice(&chunk[..read]);
+                }
+                body.truncate(length);
+            }
+            None => {
+                while !body.ends_with(b"0\r\n\r\n") {
+                    let read = stream.read(&mut chunk).await.expect("a request body");
+                    if read == 0 {
+                        break;
+                    }
+                    body.extend_from_slice(&chunk[..read]);
+                }
+                body = decode_chunked(&body);
+            }
+        }
+        (head, body)
+    }
+
+    struct MockServer {
+        base_url: String,
+        requests: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    impl Drop for MockServer {
+        fn drop(&mut self) {
+            self.task.abort();
+        }
+    }
+
+    async fn mock_server(content_type: &'static str, body: Vec<u8>) -> MockServer {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let address = listener.local_addr().expect("an address");
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::clone(&requests);
+        let task = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let (head, request_body) = read_request(&mut stream).await;
+                recorded.lock().push((head, request_body));
+                let response_head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(response_head.as_bytes()).await;
+                let _ = stream.write_all(&body).await;
+                let _ = stream.shutdown().await;
+            }
+        });
+        MockServer {
+            base_url: format!("http://{address}"),
+            requests,
+            task,
+        }
+    }
+
+    fn scanned_project() -> Result<(tempfile::TempDir, Session, koharu_scene::PageId)> {
+        let dir = tempfile::tempdir()?;
+        let mut session =
+            Session::create(dir.path().join("test.khr"), koharu_scene::Meta::default())?;
+        let mut image = RgbImage::from_pixel(64, 64, Rgb([255, 255, 255]));
+        for y in 20..36 {
+            for x in 20..36 {
+                image.put_pixel(x, y, Rgb([0, 0, 0]));
+            }
+        }
+        let mut scan = Vec::new();
+        image.write_to(&mut Cursor::new(&mut scan), ImageFormat::Png)?;
+        let mut ops = vec![serde_json::from_value::<Op>(json!({
+            "op": "add_page",
+            "id": "$p",
+            "index": 0,
+            "background": Hash::of(&scan),
+        }))?];
+        ops.insert(0, Op::AddFile { bytes: scan });
+        let change = session.apply(Edit {
+            label: "test".to_owned(),
+            ops,
+        })?;
+        Ok((dir, session, change.pages.added[0]))
+    }
+
+    fn stage_task(
+        session: Arc<Mutex<Session>>,
+        page: koharu_scene::PageId,
+        events: Events,
+    ) -> Task {
+        let run = RunId(0);
+        Task {
+            stage: Stage::Detect,
+            members: vec![Member {
+                run,
+                job: NodeIndex::new(0),
+                page,
+                index: 0,
+                blocks: None,
+                session,
+                cancel: CancellationToken::new(),
+                started: Default::default(),
+            }],
+            priority: Priority {
+                mode: Mode::Interactive,
+                run,
+                page: 0,
+                stage: Stage::Detect,
+            },
+            gpu: Gpu::spawn(tokio::runtime::Handle::current()),
+            events,
+        }
+    }
+
+    /// A remote detection leaves the font model out even with `style` on,
+    /// keeps the lettering's kernels empty, and tells the app it started.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn remote_detection_skips_local_font_style_and_tells_started() -> Result<()> {
+        koharu_config::secrets::from_environment();
+        let detection = json!({
+            "image_width": 64,
+            "image_height": 64,
+            "detections": [{
+                "label": "text",
+                "score": 0.9,
+                "bbox": [18.0, 18.0, 38.0, 38.0],
+                "mask": {
+                    "x": 20,
+                    "y": 20,
+                    "width": 16,
+                    "height": 16,
+                    "pixels_b64": STANDARD.encode(vec![255u8; 16 * 16])
+                }
+            }]
+        });
+        let server = mock_server("application/json", serde_json::to_vec(&detection)?).await;
+        let (_dir, session, page) = scanned_project()?;
+        let session = Arc::new(Mutex::new(session));
+        let events = Events::new();
+        let task = stage_task(Arc::clone(&session), page, events.clone());
+        let config = PipelineConfig {
+            detector: DetectorConfig {
+                style: true,
+                onomatopoeia: false,
+                thresholds: Thresholds {
+                    text: Some(0.4),
+                    onomatopoeia: None,
+                },
+                remote: Some(RemoteEndpointConfig {
+                    base_url: server.base_url.clone(),
+                    model: None,
+                }),
+                ..DetectorConfig::default()
+            },
+            ..PipelineConfig::default()
+        };
+        assert!(
+            crate::stages::key(Stage::Detect, &config).is_none(),
+            "a remote detector takes no GPU turn"
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(20), detect(&task, &config))
+            .await
+            .context("remote detection timed out")??;
+
+        let requests = server.requests.lock();
+        assert_eq!(requests.len(), 1, "one detect request");
+        let (head, body) = &requests[0];
+        let line = head.lines().next().context("a request line")?;
+        assert_eq!(line.split_whitespace().nth(1), Some("/v1/detect"), "{line}");
+        assert_eq!(
+            form_field(body, "model").as_deref(),
+            Some("koharu-layout-highres")
+        );
+        assert_eq!(form_field(body, "text_threshold").as_deref(), Some("0.4"));
+        assert_eq!(
+            form_field(body, "onomatopoeia_threshold").as_deref(),
+            Some("1")
+        );
+
+        let started: Vec<_> = events
+            .told()
+            .into_iter()
+            .filter(|event| matches!(event, Event::Started { stage: Stage::Detect, .. }))
+            .collect();
+        assert_eq!(started.len(), 1, "the remote stage tells started once");
+        match &started[0] {
+            Event::Started { run, page: at, stage } => {
+                assert_eq!(*run, RunId(0));
+                assert_eq!(*at, page);
+                assert_eq!(*stage, Stage::Detect);
+            }
+            other => bail!("unexpected event {other:?}"),
+        }
+
+        let session = session.lock();
+        let project = session.project();
+        let blocks = project.blocks(page)?;
+        assert_eq!(blocks.len(), 1, "the remote detection makes one block");
+        let layer = project.layer(blocks[0].0)?;
+        let detection = layer
+            .attributes
+            .get("koharu")
+            .and_then(|attributes| attributes.get("detection"))
+            .context("a koharu detection attribute")?;
+        assert!(
+            detection.get("kernels").is_none(),
+            "remote detection leaves kernels empty: {detection}"
+        );
+        let action = layer
+            .attributes
+            .get("c2pa")
+            .and_then(|attributes| attributes.get("detection"))
+            .context("a c2pa detection action")?;
+        assert!(
+            action.get("parameters").is_none(),
+            "the font model didn't run: {action}"
+        );
         Ok(())
     }
 }
