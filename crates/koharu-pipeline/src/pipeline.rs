@@ -17,12 +17,11 @@ use crate::{
     DetectorConfig, Error, Event, InpainterConfig, PipelineConfig, RecognizerConfig, Request,
     Result, RunId, Stage,
     event::Events,
-    gpu::{Gpu, Key, Turn},
+    gpu::{Gpu, Turn},
     remote,
     scheduler::{Command, Plan, Priority, Run, Scheduler},
     stages::{
         detect::model as detect_model,
-        inpaint::model::Inpaint as _,
         recognize::{model as recognize_model, paddle_ocr_vl::PaddleOcrVl},
     },
 };
