@@ -255,7 +255,7 @@ fn solve(mut a: [[f64; 6]; 6], mut b: [f64; 6]) -> Option<[f64; 6]> {
         b.swap(column, pivot);
         for row in column + 1..6 {
             let factor = a[row][column] / a[column][column];
-            let (above, rest) = a.split_at_mut(row + 1);
+            let (above, rest) = a.split_at_mut(row);
             let pivot_row = &mut above[column];
             let target_row = &mut rest[0];
             for k in column..6 {
