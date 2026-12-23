@@ -33,7 +33,7 @@ use image::{
     imageops,
 };
 use koharu_pipeline::{
-    Detector, DetectorConfig, Inpainter, InpainterConfig, Kind, Layout, Mask, Pipeline, Recognizer,
+    Detector, DetectorConfig, Inpainter, InpainterConfig, Kind, Layout, Mask, Recognizer,
     RecognizerConfig, Thresholds,
 };
 use serde::Serialize;
