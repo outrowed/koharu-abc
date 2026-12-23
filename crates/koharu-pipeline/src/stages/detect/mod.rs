@@ -8,7 +8,7 @@ mod tree;
 
 use std::collections::BTreeMap;
 
-use koharu_ml::koharu_layout_highres::{Layout, Options, Typography};
+use koharu_ml::koharu_layout_highres::{Detected, Layout, Options, Typography};
 use koharu_ml::yuzumarker_font_detection::Kernel;
 use koharu_scene::{Content, Layer, Op, PageId, Project, locked_inside};
 use kurbo::Rect;
@@ -16,8 +16,12 @@ use rayon::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 pub use self::model::Detector;
-use super::{Task, key};
-use crate::{PipelineConfig, Stage};
+use super::{Failed, Task};
+use crate::{
+    PipelineConfig, Stage,
+    gpu::Key,
+    stage_remote::{self, RemoteEndpointConfig},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -32,6 +36,11 @@ pub struct DetectorConfig {
     /// How far a block's mask reaches past its glyphs, in pixels, or a few.
     pub dilation: Option<u8>,
     pub thresholds: Thresholds,
+    /// Where detection runs remotely, when set; the pipeline runs it
+    /// here otherwise, and this setting does nothing in a whole-run
+    /// remote run, which runs its own stages on its models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteEndpointConfig>,
 }
 
 /// Each lettering class's lowest confidence a detection keeps, from 0 to 1,
@@ -72,6 +81,13 @@ pub(crate) struct Detection {
     pub(crate) stroke: Option<f64>,
 }
 
+/// The detector's id as the remote service names its model.
+fn model_name(model: Detector) -> String {
+    match model {
+        Detector::KoharuLayoutHighres => "koharu-layout-highres".to_owned(),
+    }
+}
+
 pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Result<()> {
     let member = &task.members[0];
     let read = member.clone();
@@ -84,29 +100,67 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
     let Some((_, scan)) = scan else {
         return Ok(());
     };
-    let key = key(Stage::Detect, config).expect("a detector is Koharu's");
-    let config = config.detector;
-    let options = Options {
-        text: config.thresholds.text,
-        // The model keeps scores above a threshold, and none is above 1.
-        onomatopoeia: match config.onomatopoeia {
-            true => config.thresholds.onomatopoeia,
-            false => Some(1.0),
-        },
-        ..Options::default()
-    };
-    let loading = key.clone();
-    let (scan, detected) = task
-        .inference(&[member], move |models| {
-            let (detector, _) = models.get(&loading, |device| {
-                model::load(config.model, config.style, device)
-            })?;
-            let detected = detector.inference(&scan, &options)?;
-            Ok((scan, detected))
-        })
-        .await?;
+    let config = config.detector.clone();
     let page = member.page;
     let name = config.model.to_string();
+    // What both paths produce: the scan, the detections, and whether the
+    // local font model reads them. A remote endpoint has no font model,
+    // so its lettering's kernels stay empty, as a local run without
+    // `style`.
+    let detected = match &config.remote {
+        Some(remote) => {
+            // No GPU turn: the scheduler admits a stage with no local
+            // model straight away, like a hosted translation.
+            task.started(&[member]);
+            let endpoint = remote.clone();
+            let image = (*scan).clone();
+            let detected = stage_remote::detect(
+                &endpoint,
+                &image,
+                &model_name(config.model),
+                Some(config.thresholds.text),
+                config.onomatopoeia,
+                Some(config.thresholds.onomatopoeia),
+            )
+            .await;
+            match detected {
+                Ok(detected) => Ok((scan, detected, false)),
+                Err(error) => Err(Failed(error)),
+            }?
+        }
+        None => {
+            let key = Key {
+                stage: Stage::Detect,
+                name: match config.style {
+                    true => format!("{} reading styles", config.model),
+                    false => config.model.to_string(),
+                },
+            };
+            let options = Options {
+                text: config.thresholds.text,
+                // The model keeps scores above a threshold, and none is above 1.
+                onomatopoeia: match config.onomatopoeia {
+                    true => config.thresholds.onomatopoeia,
+                    false => Some(1.0),
+                },
+                ..Options::default()
+            };
+            let loading = key.clone();
+            let style = config.style;
+            let model = config.model;
+            let (scan, detected) = task
+                .inference(&[member], move |models| {
+                    let (detector, _) =
+                        models.get(&loading, |device| model::load(model, style, device))?;
+                    let detected = detector.inference(&scan, &options)?;
+                    Ok((scan, detected))
+                })
+                .await?;
+            (scan, detected, style)
+        }
+    };
+    let (scan, detected, style) = detected;
+    let dilation = config.dilation;
     let (layout, typography, masks, crops) = tokio::task::spawn_blocking(move || {
         let pixels = scan.to_rgb8();
         let layout = {
@@ -119,8 +173,8 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
             .par_iter()
             .map(|lettering| lettering.typography(&pixels))
             .collect();
-        let masks = layers::masks(&layout, &typography, config.dilation);
-        let crops = config.style.then(|| layers::crops(&layout, &pixels));
+        let masks = layers::masks(&layout, &typography, dilation);
+        let crops = style.then(|| layers::crops(&layout, &pixels));
         (layout, typography, masks, crops)
     })
     .await?;
@@ -128,10 +182,17 @@ pub(crate) async fn detect(task: &Task, config: &PipelineConfig) -> anyhow::Resu
     let kernels = match crops {
         None => vec![None; letterings],
         Some(crops) => {
+            let key = Key {
+                stage: Stage::Detect,
+                name: match config.style {
+                    true => format!("{} reading styles", config.model),
+                    false => config.model.to_string(),
+                },
+            };
+            let model = config.model;
+            let style = config.style;
             task.inference(&[member], move |models| {
-                let (_, fonts) = models.get(&key, |device| {
-                    model::load(config.model, config.style, device)
-                })?;
+                let (_, fonts) = models.get(&key, |device| model::load(model, style, device))?;
                 let fonts = fonts.as_ref().expect("reading fonts loads the font model");
                 let (at, crops): (Vec<usize>, Vec<_>) = crops.into_iter().unzip();
                 let _span = tracing::info_span!("fonts", crops = crops.len()).entered();

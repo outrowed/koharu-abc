@@ -15,14 +15,22 @@ use tracing::{Instrument as _, info_span};
 
 pub use self::model::Recognizer;
 use self::{model::Model, paddle_ocr_vl::PaddleOcrVl};
-use super::{Member, Task, action, key, writable};
-use crate::{PipelineConfig, Stage};
+use super::{Failed, Member, Task, action, key, writable};
+use crate::{
+    PipelineConfig, Stage,
+    stage_remote::{self, RemoteEndpointConfig},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[derive(specta::Type)]
 pub struct RecognizerConfig {
     pub model: Recognizer,
+    /// Where recognition runs remotely, when set; the pipeline runs it
+    /// here otherwise, and this setting does nothing in a whole-run
+    /// remote run, which runs its own stages on its models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteEndpointConfig>,
 }
 
 /// A page's blocks, each with the scan inside its frame.
@@ -56,8 +64,32 @@ pub(crate) async fn recognize(task: &Task, config: &PipelineConfig) -> anyhow::R
         return Ok(());
     }
     let (members, crops): (Vec<Member>, Vec<Crops>) = read.into_iter().unzip();
-    let key = key(Stage::Recognize, config).expect("a recognizer is Koharu's");
     let model = config.recognizer.model;
+    // A remote recognizer reads every page's crops at its endpoint, in
+    // one request per page, and the answers come back under the ids
+    // they were sent with. No GPU turn: the scheduler admits a stage
+    // with no local model straight away, like a hosted translation.
+    if let Some(remote) = &config.recognizer.remote {
+        for (member, page) in members.iter().zip(&crops) {
+            task.started(&[member]);
+            let regions: Vec<(String, DynamicImage)> = page
+                .iter()
+                .enumerate()
+                .map(|(index, (_, image))| (index.to_string(), image.clone()))
+                .collect();
+            let texts = stage_remote::ocr(remote, &model_name(model), &regions)
+                .await
+                .map_err(Failed)?;
+            let texts: Texts = page
+                .iter()
+                .map(|(block, _)| *block)
+                .zip(texts)
+                .collect();
+            write(member, model, texts).await?;
+        }
+        return Ok(());
+    }
+    let key = key(Stage::Recognize, config).expect("a recognizer is Koharu's");
     let reading = task
         .inference(&members.iter().collect::<Vec<_>>(), move |models| {
             let recognizer = match models.get(&key, |device| model::load(model, device))? {
@@ -104,6 +136,18 @@ pub(crate) async fn recognize(task: &Task, config: &PipelineConfig) -> anyhow::R
         }
     }
     Ok(())
+}
+
+/// The recognizer's id as the remote service names its model.
+fn model_name(model: Recognizer) -> String {
+    match model {
+        Recognizer::MangaOcrAr => "manga-ocr-ar",
+        Recognizer::MangaOcrCptFlex => "manga-ocr-cpt-flex",
+        Recognizer::BaberuOcr => "baberu-ocr",
+        Recognizer::HayaiOcr => "hayai-ocr",
+        Recognizer::PaddleOcrVl => "paddleocr-vl",
+    }
+    .to_owned()
 }
 
 /// Writes the `texts` `model` read on `member`'s page to their blocks.

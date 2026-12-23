@@ -19,6 +19,8 @@ use koharu_runtime::Device;
 use serde::{Deserialize, Serialize};
 use strum::{Display, VariantArray};
 
+use crate::stage_remote::{self, RemoteEndpointConfig};
+
 /// The inpainters, by id in the section and by name.
 #[derive(
     Clone, Copy, Debug, Default, Display, Eq, Hash, PartialEq, Serialize, Deserialize, VariantArray,
@@ -281,6 +283,88 @@ impl Inpaint for Ideogram46 {
 
     fn canceller(&self) -> Option<Canceller> {
         Some(Ideogram46::canceller(self))
+    }
+}
+
+impl Inpainter {
+    /// Whether it redraws by editing the window it is shown, prompt and
+    /// all, rather than by filling only the mask: the generative models.
+    pub(super) fn is_generative(self) -> bool {
+        matches!(
+            self,
+            Self::PowerPaint
+                | Self::Flux3Klein
+                | Self::QwenImage
+                | Self::QwenImageUncensored
+                | Self::Ideogram46
+        )
+    }
+
+    /// The id the remote service names this model by.
+    pub(super) fn remote_name(self) -> &'static str {
+        match self {
+            Self::Lama => "lama",
+            Self::MangaInpainting => "manga-inpainting",
+            Self::MiGan => "mi-gan",
+            Self::PowerPaint => "powerpaint",
+            Self::Flux3Klein => "flux3-klein",
+            Self::QwenImage => "qwen-image",
+            Self::QwenImageUncensored => "qwen-image-uncensored",
+            Self::Ideogram46 => "ideogram-4.6",
+        }
+    }
+}
+
+impl Inpaint for Painted {
+    fn inference(
+        &self,
+        image: &RgbImage,
+        mask: &GrayImage,
+        prompt: &str,
+    ) -> anyhow::Result<RgbImage> {
+        tokio::runtime::Handle::current().block_on(stage_remote::inpaint(
+            &self.endpoint,
+            self.model.remote_name(),
+            self.prompt(prompt),
+            &DynamicImage::ImageRgb8(image.clone()),
+            mask,
+        ))
+        .map(|drawn| drawn.to_rgb8())
+    }
+
+    fn generative(&self) -> bool {
+        self.model.is_generative()
+    }
+
+    fn pass(&self) -> u32 {
+        u32::MAX
+    }
+
+    /// What stops a redraw under way: an HTTP call stops with its
+    /// window, so there is none.
+    fn canceller(&self) -> Option<Canceller> {
+        None
+    }
+}
+
+/// An inpainter at a remote endpoint, redrawing window by window.
+pub(super) struct Painted {
+    endpoint: RemoteEndpointConfig,
+    model: Inpainter,
+}
+
+impl Painted {
+    pub(super) fn new(endpoint: RemoteEndpointConfig, model: Inpainter) -> Self {
+        Self { endpoint, model }
+    }
+
+    /// What `prompt` is sent as: nothing for a model that takes none,
+    /// so no `prompt` field crosses at all.
+    fn prompt<'a>(&self, prompt: &'a str) -> Option<&'a str> {
+        match self.model.is_generative() {
+            true => Some(prompt),
+            false => None,
+        }
     }
 }
 

@@ -10,6 +10,7 @@ mod pipeline;
 pub mod remote;
 mod request;
 mod scheduler;
+mod stage_remote;
 mod stages;
 
 pub use config::PipelineConfig;
