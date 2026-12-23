@@ -313,4 +313,128 @@ mod tests {
         assert_eq!(ready(&run), [(1, Stage::Translate)]);
         Ok(())
     }
+
+    #[test]
+    fn pages_target_keeps_project_order_and_rejects_unknown_pages() -> anyhow::Result<()> {
+        let (_dir, session, second, _block) = project()?;
+        let project = session.project();
+        let first = project.pages().next().expect("the first page").id;
+        let stages = stages(&[Stage::Recognize]);
+        let plan = Plan::new(&project, &Target::Pages(vec![second, first]), &stages)?;
+        assert_eq!(plan.pages(), 2);
+        assert_eq!(plan.page_ids(), vec![first, second]);
+        assert!(matches!(plan.mode, Mode::Batch));
+        assert!(plan.area.is_none());
+
+        let unknown = PageId(koharu_scene::Uuid::nil());
+        assert!(Plan::new(&project, &Target::Pages(vec![unknown]), &stages).is_err());
+        assert!(Plan::new(&project, &Target::Pages(vec![first, unknown]), &stages).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn an_area_must_hold_one_pixel_for_each_rectangle_pixel() -> anyhow::Result<()> {
+        let (_dir, session, page, _block) = project()?;
+        let project = session.project();
+        let stages = stages(&[Stage::Inpaint]);
+        let mismatched = Target::Area {
+            page,
+            area: Area {
+                rect: Rect {
+                    x: 0,
+                    y: 0,
+                    width: 2,
+                    height: 1,
+                },
+                pixels: vec![255],
+            },
+            prompt: None,
+            onto: Onto::New,
+        };
+        let error = Plan::new(&project, &mismatched, &stages)
+            .err()
+            .expect("the mismatch is refused");
+        assert!(error.to_string().contains("1 pixels for a 2×1"), "{error}");
+
+        let unknown = Target::Area {
+            page: PageId(koharu_scene::Uuid::nil()),
+            area: Area {
+                rect: Rect {
+                    x: 0,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                },
+                pixels: vec![255],
+            },
+            prompt: None,
+            onto: Onto::New,
+        };
+        assert!(Plan::new(&project, &unknown, &stages).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn an_areas_prompt_is_trimmed_and_a_blank_one_is_none() -> anyhow::Result<()> {
+        let (_dir, session, page, _block) = project()?;
+        let project = session.project();
+        let stages = stages(&[Stage::Inpaint]);
+        let target = |prompt: Option<&str>| Target::Area {
+            page,
+            area: Area {
+                rect: Rect {
+                    x: 1,
+                    y: 2,
+                    width: 1,
+                    height: 1,
+                },
+                pixels: vec![0],
+            },
+            prompt: prompt.map(str::to_owned),
+            onto: Onto::New,
+        };
+        let blank = Plan::new(&project, &target(Some("   ")), &stages)?;
+        assert_eq!(blank.area.as_ref().expect("area work").prompt, None);
+        let trimmed = Plan::new(&project, &target(Some("  redraw  ")), &stages)?;
+        let work = trimmed.area.as_ref().expect("area work");
+        assert_eq!(work.prompt.as_deref(), Some("redraw"));
+        assert!(matches!(work.onto, Onto::New));
+        Ok(())
+    }
+
+    #[test]
+    fn a_plan_needs_a_stage() -> anyhow::Result<()> {
+        let (_dir, session, ..) = project()?;
+        let project = session.project();
+        let error = Plan::new(&project, &Target::Project, &BTreeSet::new())
+            .err()
+            .expect("no stage is refused");
+        assert!(error.to_string().contains("needs a stage"), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn without_detection_recognition_is_ready_and_translation_follows_it_per_page(
+    ) -> anyhow::Result<()> {
+        let (_dir, session, ..) = project()?;
+        let project = session.project();
+        let stages = stages(&[Stage::Recognize, Stage::Translate]);
+        let plan = Plan::new(&project, &Target::Project, &stages)?;
+        let mut run = Run::new(
+            RunId(0),
+            Arc::new(Mutex::new(session)),
+            project.id(),
+            PipelineConfig::default(),
+            plan,
+            &stages,
+        );
+        assert_eq!(ready(&run), [(0, Stage::Recognize), (1, Stage::Recognize)]);
+        finish(&mut run, 0, Stage::Recognize);
+        assert_eq!(ready(&run), [(0, Stage::Translate), (1, Stage::Recognize)]);
+        finish(&mut run, 1, Stage::Recognize);
+        assert_eq!(ready(&run), [(0, Stage::Translate)]);
+        finish(&mut run, 0, Stage::Translate);
+        assert_eq!(ready(&run), [(1, Stage::Translate)]);
+        Ok(())
+    }
 }

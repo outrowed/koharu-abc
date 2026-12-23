@@ -100,3 +100,44 @@ fn plain(read: &str) -> String {
         false => " ",
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_strips_furigana_written_as_rt() {
+        assert_eq!(plain("漢字<rt>かんじ</rt>です"), "漢字です");
+        assert_eq!(
+            plain("彼<rt>かれ</rt>は学生<rt>がくせい</rt>です"),
+            "彼は学生です"
+        );
+        assert_eq!(plain("前<rt>まえ</rt>後<rt>あと</rt>"), "前後");
+    }
+
+    #[test]
+    fn plain_drops_text_after_an_unclosed_rt() {
+        assert_eq!(plain("前<rt>よみ"), "前");
+    }
+
+    #[test]
+    fn plain_joins_japanese_and_chinese_lines_without_a_space() {
+        assert_eq!(plain("こんにちは\n世界"), "こんにちは世界");
+        assert_eq!(plain("一行目\n二行目"), "一行目二行目");
+        assert_eq!(plain("第一行\n第二行"), "第一行第二行");
+    }
+
+    #[test]
+    fn plain_joins_english_and_korean_lines_with_a_space() {
+        assert_eq!(plain("Hello\nworld"), "Hello world");
+        assert_eq!(plain("안녕\n하세요"), "안녕 하세요");
+        assert_eq!(plain("Hello<rt>かな</rt>\nworld"), "Hello world");
+    }
+
+    #[test]
+    fn plain_trims_each_line_and_handles_empty_text() {
+        assert_eq!(plain("  Hello  \n  world  "), "Hello world");
+        assert_eq!(plain(" こんにちは \n 世界 "), "こんにちは世界");
+        assert_eq!(plain(""), "");
+    }
+}

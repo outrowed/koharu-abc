@@ -86,3 +86,45 @@ pub(crate) async fn load(model: Recognizer, device: &'static Device) -> anyhow::
         Recognizer::PaddleOcrVl => Model::PaddleOcrVl(PaddleOcrVl::load().await?),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use strum::VariantArray as _;
+
+    use super::*;
+
+    #[test]
+    fn recognizer_language_is_ja_for_the_japanese_models_and_und_otherwise() {
+        assert_eq!(Recognizer::MangaOcrAr.language(), "ja");
+        assert_eq!(Recognizer::MangaOcrCptFlex.language(), "ja");
+        assert_eq!(Recognizer::BaberuOcr.language(), "ja");
+        assert_eq!(Recognizer::HayaiOcr.language(), "und");
+        assert_eq!(Recognizer::PaddleOcrVl.language(), "und");
+    }
+
+    #[test]
+    fn recognizer_serializes_as_kebab_case_ids_and_displays_its_name() {
+        let expected = [
+            (Recognizer::MangaOcrAr, "manga-ocr-ar", "Manga OCR AR"),
+            (
+                Recognizer::MangaOcrCptFlex,
+                "manga-ocr-cpt-flex",
+                "Manga OCR CPT-flex",
+            ),
+            (Recognizer::BaberuOcr, "baberu-ocr", "Baberu OCR"),
+            (Recognizer::HayaiOcr, "hayai-ocr", "Hayai OCR"),
+            (Recognizer::PaddleOcrVl, "paddleocr-vl", "PaddleOCR-VL"),
+        ];
+        assert_eq!(Recognizer::VARIANTS.len(), expected.len());
+        for (model, id, name) in expected {
+            assert_eq!(
+                serde_json::to_string(&model).expect("an id"),
+                format!("\"{id}\"")
+            );
+            let parsed: Recognizer = serde_json::from_value(serde_json::json!(id)).expect("a model");
+            assert_eq!(parsed, model);
+            assert_eq!(model.to_string(), name);
+        }
+        assert_eq!(Recognizer::default(), Recognizer::HayaiOcr);
+    }
+}

@@ -348,3 +348,126 @@ pub(crate) fn held(outline: &BezPath, rect: Rect) -> GrayImage {
     }
     pixels
 }
+
+#[cfg(test)]
+mod tests {
+    use strum::VariantArray as _;
+    use serde_json::json;
+
+    use super::*;
+
+    fn remote() -> crate::stage_remote::RemoteEndpointConfig {
+        crate::stage_remote::RemoteEndpointConfig {
+            base_url: "http://gpu.example:8000/v1".to_owned(),
+            model: None,
+        }
+    }
+
+    #[test]
+    fn key_names_each_local_model_and_any_extra_model_it_loads() {
+        let mut config = PipelineConfig::default();
+        assert_eq!(
+            key(Stage::Detect, &config),
+            Some(Key {
+                stage: Stage::Detect,
+                name: "Koharu Layout HighRes".to_owned(),
+            })
+        );
+        assert_eq!(
+            key(Stage::Recognize, &config),
+            Some(Key {
+                stage: Stage::Recognize,
+                name: "Hayai OCR".to_owned(),
+            })
+        );
+        assert_eq!(
+            key(Stage::Inpaint, &config),
+            Some(Key {
+                stage: Stage::Inpaint,
+                name: "LaMa".to_owned(),
+            })
+        );
+        assert_eq!(
+            key(Stage::Translate, &config),
+            Some(Key {
+                stage: Stage::Translate,
+                name: "koharu/index-translate-9b".to_owned(),
+            })
+        );
+
+        config.detector.style = true;
+        assert_eq!(
+            key(Stage::Detect, &config).map(|key| key.name),
+            Some("Koharu Layout HighRes reading styles".to_owned())
+        );
+        config.translator.vision = true;
+        assert_eq!(
+            key(Stage::Translate, &config).map(|key| key.name),
+            Some("koharu/index-translate-9b reading images".to_owned())
+        );
+    }
+
+    #[test]
+    fn key_is_none_for_a_remote_detector_recognizer_or_inpainter() {
+        let mut config = PipelineConfig::default();
+        config.detector.remote = Some(remote());
+        assert!(key(Stage::Detect, &config).is_none());
+        assert!(key(Stage::Recognize, &config).is_some());
+        assert!(key(Stage::Inpaint, &config).is_some());
+
+        config.recognizer.remote = Some(remote());
+        assert!(key(Stage::Recognize, &config).is_none());
+        assert!(key(Stage::Inpaint, &config).is_some());
+
+        config.inpainter.remote = Some(remote());
+        assert!(key(Stage::Inpaint, &config).is_none());
+        assert!(key(Stage::Translate, &config).is_some());
+    }
+
+    #[test]
+    fn key_is_none_for_a_hosted_translator() {
+        let mut config = PipelineConfig::default();
+        config.translator.model = "openai/gpt-4o".to_owned();
+        assert!(key(Stage::Translate, &config).is_none());
+        config.translator.model = "no-vendor".to_owned();
+        assert!(key(Stage::Translate, &config).is_none());
+        config.translator.model = "koharu/index-translate-9b".to_owned();
+        assert!(key(Stage::Translate, &config).is_some());
+    }
+
+    #[test]
+    fn chosen_lists_only_the_models_that_local_stages_load() {
+        let config = PipelineConfig::default();
+        let chosen: Vec<Key> = chosen(&config).collect();
+        let stages: Vec<Stage> = chosen.iter().map(|key| key.stage).collect();
+        assert_eq!(stages, Stage::VARIANTS.to_vec());
+        assert_eq!(chosen.len(), 4);
+
+        let mut hosted = PipelineConfig::default();
+        hosted.detector.remote = Some(remote());
+        hosted.recognizer.remote = Some(remote());
+        hosted.inpainter.remote = Some(remote());
+        hosted.translator.model = "openai/gpt-4o".to_owned();
+        assert_eq!(chosen(&hosted).count(), 0);
+
+        let mut partial = PipelineConfig::default();
+        partial.recognizer.remote = Some(remote());
+        let stages: Vec<Stage> = chosen(&partial).map(|key| key.stage).collect();
+        assert_eq!(
+            stages,
+            [Stage::Detect, Stage::Inpaint, Stage::Translate]
+        );
+    }
+
+    #[test]
+    fn action_names_the_model_version_and_optional_parameters() {
+        let made = action("c2pa.created", "Model", None);
+        assert_eq!(made["action"], "c2pa.created");
+        assert_eq!(made["softwareAgent"]["name"], "Model");
+        assert_eq!(made["softwareAgent"]["version"], env!("CARGO_PKG_VERSION"));
+        assert!(made.get("parameters").is_none());
+
+        let with = action("c2pa.translated", "Model", Some(json!({"target": "en"})));
+        assert_eq!(with["parameters"]["target"], "en");
+    }
+}
