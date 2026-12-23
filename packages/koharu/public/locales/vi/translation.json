@@ -676,6 +676,14 @@
         "url": "Địa chỉ máy chủ",
         "token": "Token máy chủ",
         "clearToken": "Xóa token máy chủ"
+      },
+      "execution": {
+        "baseUrl": "URL cơ sở",
+        "description": "Chạy bước này trên thiết bị này hoặc gửi đến dịch vụ từ xa.",
+        "local": "Cục bộ",
+        "modelOverride": "Ghi đè mô hình (tùy chọn)",
+        "modelOverrideHint": "Để trống để dùng mô hình đã chọn.",
+        "remote": "Chạy từ xa"
       }
     },
     "providers": {

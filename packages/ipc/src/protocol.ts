@@ -334,6 +334,8 @@ export type DetectorConfig = {
   /**  How far a block's mask reaches past its glyphs, in pixels, or a few. */
   dilation?: number | null
   thresholds?: Thresholds
+  /**  The remote server this stage runs on, or `None` to run it here. */
+  remote?: StageEndpoint | null
 }
 
 /**
@@ -686,6 +688,8 @@ export type InpainterConfig = {
    *  area's can; LaMa, which takes none, ignores it.
    */
   prompt?: string
+  /**  The remote server this stage runs on, or `None` to run it here. */
+  remote?: StageEndpoint | null
 }
 
 /**
@@ -1336,6 +1340,8 @@ export type Recognizer =
 
 export type RecognizerConfig = {
   model?: Recognizer
+  /**  The remote server this stage runs on, or `None` to run it here. */
+  remote?: StageEndpoint | null
 }
 
 /**  A pixel rectangle, for pixel writes and reads. */
@@ -1500,6 +1506,14 @@ export type Span = {
 
 /**  A stage, in the order a page's stages run. */
 export type Stage = 'detect' | 'recognize' | 'inpaint' | 'translate'
+
+/**  A remote server a stage runs on, with its settings. */
+export type StageEndpoint = {
+  /**  Its address, as `http://host:port`, or `None` for the stage's server. */
+  base_url?: string | null
+  /**  The model it runs there, or `None` for the stage's selected model. */
+  model?: string | null
+}
 
 /**  The clone stamp's options, as Photoshop's and with its defaults. */
 export type Stamp = {

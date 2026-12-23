@@ -676,6 +676,14 @@
         "url": "服务器地址",
         "token": "服务器令牌",
         "clearToken": "清除服务器令牌"
+      },
+      "execution": {
+        "baseUrl": "基础 URL",
+        "description": "在本设备上运行此阶段，或将其发送到远程服务。",
+        "local": "本地执行",
+        "modelOverride": "模型覆盖（可选）",
+        "modelOverrideHint": "留空则使用所选模型。",
+        "remote": "远程执行"
       }
     },
     "providers": {

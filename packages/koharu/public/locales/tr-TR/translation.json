@@ -676,6 +676,14 @@
         "url": "Sunucu adresi",
         "token": "Sunucu belirteci",
         "clearToken": "Sunucu belirtecini temizle"
+      },
+      "execution": {
+        "baseUrl": "Temel URL",
+        "description": "Bu aşamayı bu cihazda çalıştırın veya uzak bir hizmete gönderin.",
+        "local": "Yerel",
+        "modelOverride": "Model geçersiz kılma (isteğe bağlı)",
+        "modelOverrideHint": "Seçili modeli kullanmak için boş bırakın.",
+        "remote": "Uzakta çalıştır"
       }
     },
     "providers": {

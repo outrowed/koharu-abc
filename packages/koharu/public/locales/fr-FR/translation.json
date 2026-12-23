@@ -676,6 +676,14 @@
         "url": "Adresse du serveur",
         "token": "Jeton du serveur",
         "clearToken": "Effacer le jeton du serveur"
+      },
+      "execution": {
+        "baseUrl": "URL de base",
+        "description": "Exécutez cette étape sur cet appareil ou envoyez-la à un service distant.",
+        "local": "Local",
+        "modelOverride": "Modèle de remplacement (facultatif)",
+        "modelOverrideHint": "Laissez vide pour utiliser le modèle sélectionné.",
+        "remote": "Exécuter à distance"
       }
     },
     "providers": {

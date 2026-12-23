@@ -676,6 +676,14 @@
         "url": "伺服器位址",
         "token": "伺服器權杖",
         "clearToken": "清除伺服器權杖"
+      },
+      "execution": {
+        "baseUrl": "基礎 URL",
+        "description": "在本裝置上執行此階段，或將其傳送至遠端服務。",
+        "local": "本機執行",
+        "modelOverride": "模型覆寫（選填）",
+        "modelOverrideHint": "留空則使用所選模型。",
+        "remote": "遠端執行"
       }
     },
     "providers": {

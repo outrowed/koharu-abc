@@ -676,6 +676,14 @@
         "url": "Server address",
         "token": "Server token",
         "clearToken": "Clear the server token"
+      },
+      "execution": {
+        "baseUrl": "Base URL",
+        "description": "Run this stage on this device, or send it to a remote service.",
+        "local": "Local",
+        "modelOverride": "Model override (optional)",
+        "modelOverrideHint": "Leave empty to use the selected model.",
+        "remote": "Run remotely"
       }
     },
     "providers": {

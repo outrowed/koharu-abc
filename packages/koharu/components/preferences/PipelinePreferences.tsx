@@ -12,6 +12,7 @@ import {
   PreferencePage,
   PreferenceRow,
   PreferenceSection,
+  TextField,
 } from '@/components/preferences/PreferenceFields'
 import { detectors, inpainters, modelName, REASONING, recognizers, vendorOf } from '@/lib/models'
 import { languageNames } from '@/lib/translation'
@@ -23,6 +24,7 @@ import {
   type Model,
   type PipelineConfig,
   type Recognizer,
+  type StageEndpoint,
   type TranslatorConfig,
 } from '@koharu/ipc/protocol'
 import { Badge } from '@koharu/ui/components/badge'
@@ -73,6 +75,10 @@ export function PipelinePreferences({
           />
         }
       >
+        <ExecutionFields
+          endpoint={detector.remote}
+          onChange={(remote) => onChange({ ...value, detector: { ...detector, remote } })}
+        />
         <PreferenceRow
           title={t('settings.pipeline.options.onomatopoeia')}
           description={t('settings.pipeline.options.onomatopoeiaDescription')}
@@ -158,7 +164,12 @@ export function PipelinePreferences({
             onChange={(model: Recognizer) => onChange({ ...value, recognizer: { model } })}
           />
         }
-      />
+      >
+        <ExecutionFields
+          endpoint={value.recognizer?.remote}
+          onChange={(remote) => onChange({ ...value, recognizer: { ...value.recognizer, remote } })}
+        />
+      </Stage>
       <Stage
         stage='inpaint'
         model={
@@ -172,6 +183,10 @@ export function PipelinePreferences({
           />
         }
       >
+        <ExecutionFields
+          endpoint={inpainter.remote}
+          onChange={(remote) => onChange({ ...value, inpainter: { ...inpainter, remote } })}
+        />
         <PreferenceRow
           title={t('settings.pipeline.options.prompt')}
           description={t('settings.pipeline.options.promptDescription')}
@@ -381,6 +396,60 @@ function TranslatorModel({
         />
       </PopoverContent>
     </Popover>
+  )
+}
+
+/** Whether a stage runs here or on a remote server. Turning it off discards the entered
+ * endpoint, so turning it back on starts from an empty one. */
+function ExecutionFields({
+  endpoint,
+  onChange,
+}: {
+  endpoint?: StageEndpoint | null
+  onChange: (endpoint: StageEndpoint | null) => void
+}) {
+  const { t } = useTranslation()
+  const remote = endpoint != null
+  return (
+    <>
+      <PreferenceRow
+        title={t('settings.pipeline.execution.remote')}
+        description={t('settings.pipeline.execution.description')}
+      >
+        <div className='flex h-8 items-center'>
+          <Switch
+            aria-label={t('settings.pipeline.execution.remote')}
+            checked={remote}
+            onCheckedChange={(checked) =>
+              onChange(checked ? { base_url: null, model: null } : null)
+            }
+          />
+        </div>
+      </PreferenceRow>
+      {remote && (
+        <PreferenceRow title={t('settings.pipeline.execution.baseUrl')}>
+          <TextField
+            label={t('settings.pipeline.execution.baseUrl')}
+            type='url'
+            value={endpoint.base_url ?? ''}
+            onChange={(base_url) => onChange({ ...endpoint, base_url: base_url || null })}
+          />
+        </PreferenceRow>
+      )}
+      {remote && (
+        <PreferenceRow
+          title={t('settings.pipeline.execution.modelOverride')}
+          description={t('settings.pipeline.execution.modelOverrideHint')}
+          align='start'
+        >
+          <TextField
+            label={t('settings.pipeline.execution.modelOverride')}
+            value={endpoint.model ?? ''}
+            onChange={(model) => onChange({ ...endpoint, model: model || null })}
+          />
+        </PreferenceRow>
+      )}
+    </>
   )
 }
 

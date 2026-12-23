@@ -676,6 +676,14 @@
         "url": "서버 주소",
         "token": "서버 토큰",
         "clearToken": "서버 토큰 지우기"
+      },
+      "execution": {
+        "baseUrl": "기본 URL",
+        "description": "이 단계를 이 장치에서 실행하거나 원격 서비스로 보냅니다.",
+        "local": "로컬",
+        "modelOverride": "모델 재정의(선택 사항)",
+        "modelOverrideHint": "비워 두면 선택한 모델을 사용합니다.",
+        "remote": "원격 실행"
       }
     },
     "providers": {
