@@ -24,13 +24,13 @@ fn an_empty_section_is_the_defaults_and_remote_is_local() {
 #[test]
 fn a_remote_url_round_trips_and_absent_fields_stay_default() {
     let config = parse(serde_json::json!({
-        "remote": {"url": "http://192.168.0.10:47823"}
+        "remote": {"url": "http://gpu.example:47823"}
     }))
     .expect("a remote section parses");
     assert_eq!(
         config.remote,
         Some(RemoteConfig {
-            url: "http://192.168.0.10:47823".to_owned()
+            url: "http://gpu.example:47823".to_owned()
         })
     );
     let defaults = PipelineConfig::default();
@@ -40,7 +40,7 @@ fn a_remote_url_round_trips_and_absent_fields_stay_default() {
     assert_eq!(config.translator, defaults.translator);
 
     let written = serde_json::to_value(&config).expect("the section serializes");
-    assert_eq!(written["remote"]["url"], "http://192.168.0.10:47823");
+    assert_eq!(written["remote"]["url"], "http://gpu.example:47823");
     assert_eq!(parse(written).expect("it parses back"), config);
 }
 

@@ -75,14 +75,14 @@ describe('pipeline preferences', () => {
     render(<PipelinePreferences value={base} models={models} onChange={onChange} />)
 
     const url = screen.getByLabelText('Server address')
-    fireEvent.change(url, { target: { value: '  http://192.168.0.10:47823  ' } })
+    fireEvent.change(url, { target: { value: '  http://gpu.example:47823  ' } })
     // Typing only drafts locally; the commit happens on blur.
     expect(onChange).not.toHaveBeenCalled()
     fireEvent.blur(url)
 
     expect(onChange).toHaveBeenCalledTimes(1)
     const next = onChange.mock.calls[0][0] as PipelineConfig
-    expect(next.remote).toEqual({ url: 'http://192.168.0.10:47823' })
+    expect(next.remote).toEqual({ url: 'http://gpu.example:47823' })
     expect(next.detector).toEqual(base.detector)
     expect(next.recognizer).toEqual(base.recognizer)
     expect(next.inpainter).toEqual(base.inpainter)
@@ -91,11 +91,11 @@ describe('pipeline preferences', () => {
 
   it('clears remote back to a local run when the address is emptied', async () => {
     const onChange = vi.fn()
-    const value: PipelineConfig = { ...base, remote: { url: 'http://192.168.0.10:47823' } }
+    const value: PipelineConfig = { ...base, remote: { url: 'http://gpu.example:47823' } }
     render(<PipelinePreferences value={value} models={models} onChange={onChange} />)
 
     const url = screen.getByLabelText('Server address')
-    expect(url).toHaveValue('http://192.168.0.10:47823')
+    expect(url).toHaveValue('http://gpu.example:47823')
     fireEvent.change(url, { target: { value: '' } })
     fireEvent.blur(url)
 
@@ -109,7 +109,7 @@ describe('pipeline preferences', () => {
   it('changing a stage switch preserves the other stages and the remote url', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
-    const value: PipelineConfig = { ...base, remote: { url: 'http://192.168.0.10:47823' } }
+    const value: PipelineConfig = { ...base, remote: { url: 'http://gpu.example:47823' } }
     render(<PipelinePreferences value={value} models={models} onChange={onChange} />)
 
     await user.click(screen.getByRole('switch', { name: 'Style detection' }))
@@ -120,7 +120,7 @@ describe('pipeline preferences', () => {
     expect(next.recognizer).toEqual(base.recognizer)
     expect(next.inpainter).toEqual(base.inpainter)
     expect(next.translator).toEqual(base.translator)
-    expect(next.remote).toEqual({ url: 'http://192.168.0.10:47823' })
+    expect(next.remote).toEqual({ url: 'http://gpu.example:47823' })
   })
 
   it('stores the server token on blur through the host command', async () => {

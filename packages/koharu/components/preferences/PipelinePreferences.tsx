@@ -255,7 +255,7 @@ function RemoteServer({ url, onChange }: { url: string; onChange: (url: string) 
           aria-label={t('settings.pipeline.remote.url')}
           type='url'
           spellCheck={false}
-          placeholder='http://192.168.0.10:47823'
+          placeholder='http://gpu.example:47823'
           className='h-8 w-72 text-[12px]'
           value={address}
           onChange={(event) => setAddress(event.currentTarget.value)}
