@@ -1,69 +1,62 @@
-//! Native FLUX 3 Image Klein model assembly.
+//! Native FLUX.3 Image Klein model assembly.
 //!
 //! Component mapping follows stable-diffusion.cpp at:
-//! https://github.com/leejet/stable-diffusion.cpp/blob/8cd731e7b4667eb8f40a153315b9a7125d09a58d/docs/flux3.md
+//! https://github.com/leejet/stable-diffusion.cpp/blob/58bb3c1b1cd4749e94e39f537e9adfce295dcaee/docs/flux3.md
+//! which builds the Qwen3-VL text encoder, the FLUX.2 autoencoder, and the
+//! flow-map denoiser in:
+//! https://github.com/leejet/stable-diffusion.cpp/blob/58bb3c1b1cd4749e94e39f537e9adfce295dcaee/src/model/integrations/flux3.cpp
 
-use std::{path::PathBuf, sync::Mutex};
+use std::path::PathBuf;
 
-use anyhow::{Context as _, Result, anyhow, ensure};
-use koharu_diffusion::{Context, ContextParams, ImageGenerationParams, RgbImage, VaeFormat};
-
-use crate::Backend;
+use anyhow::{Context as _, Result};
+use image::{DynamicImage, RgbImage};
+use koharu_diffusion::{Canceller, Context, ContextParams, ImageParams, VaeFormat};
 
 #[derive(Debug)]
 pub(super) struct ModelPaths {
-    pub transformer: PathBuf,
-    pub text_encoder: PathBuf,
-    pub vae: PathBuf,
+    pub(super) transformer: PathBuf,
+    pub(super) text_encoder: PathBuf,
+    pub(super) vae: PathBuf,
 }
 
 #[derive(Debug)]
-pub(super) struct Model {
-    context: Mutex<Context>,
-}
+pub(super) struct Model(Context);
 
 impl Model {
-    pub fn new(device: &crate::Device, paths: ModelPaths) -> Result<Self> {
-        let context = Context::new(&context_params(device, paths))
-            .context("failed to load FLUX 3 Image Klein components")?;
-        ensure!(
-            context.supports_image_generation(),
-            "the loaded FLUX 3 Image Klein context does not support image generation"
-        );
-        Ok(Self {
-            context: Mutex::new(context),
-        })
+    /// The model on `device`.
+    pub(super) fn new(device: &crate::Device, paths: &ModelPaths) -> Result<Self> {
+        let params = ContextParams::new(&paths.transformer)
+            .llm(&paths.text_encoder)
+            .vae(&paths.vae)
+            .vae_format(VaeFormat::Flux2)
+            .device(&device.name)
+            .mmap(true)
+            // On an RTX 5090, a 906x768 window sampled 1.5 times as fast
+            // (5.2 s to 3.4 s) in no more memory, within a level of the
+            // stored weights' image at the same seed (PSNR 41 to 49 dB).
+            .int8(true);
+        let context =
+            Context::load(&params).context("failed to load FLUX.3 Image Klein components")?;
+        Ok(Self(context))
     }
 
-    pub fn forward(&self, params: &ImageGenerationParams) -> Result<Vec<RgbImage>> {
-        let mut context = self
-            .context
-            .lock()
-            .map_err(|_| anyhow!("FLUX 3 Image Klein context lock was poisoned"))?;
-        context
-            .generate_image(params)
-            .context("FLUX 3 Image Klein inference failed")
+    /// Stops a generation under way.
+    pub(super) fn canceller(&self) -> Canceller {
+        self.0.canceller()
     }
-}
 
-fn context_params(device: &crate::Device, paths: ModelPaths) -> ContextParams {
-    let use_accelerator = device.backend != Backend::Cpu;
-    let use_cuda = device.backend == Backend::Cuda;
-    ContextParams {
-        diffusion_model_path: Some(paths.transformer),
-        llm_path: Some(paths.text_encoder),
-        vae_path: Some(paths.vae),
-        enable_mmap: true,
-        flash_attention: use_cuda,
-        diffusion_flash_attention: use_cuda,
-        diffusion_conv_direct: use_cuda,
-        vae_conv_direct: use_cuda,
-        // FLUX 3 Image Klein decodes with the FLUX.2 autoencoder.
-        vae_format: VaeFormat::Flux2,
-        backend: Some(device.name.clone()),
-        // Unlike FLUX.2 Klein, weights always stay in RAM so the prompt
-        // upsampler can claim the accelerator between pages.
-        params_backend: use_accelerator.then(|| "*=cpu".to_owned()),
-        ..ContextParams::default()
+    pub(super) fn forward(&self, params: ImageParams) -> Result<Vec<RgbImage>> {
+        // No step cache, as Black Forest Labs and ComfyUI's templates run it:
+        // EasyCache removed lettering as cleanly, 1.7 times as fast, but
+        // smeared one of seven words a fill lettered.
+        //
+        // Whole, a megapixel takes 1.5 GB to encode and 2.1 GB to decode,
+        // more than an 8 GB GPU has free beside the other models; 512-pixel
+        // tiles take a quarter, for fills within a level of whole ones.
+        let images = self
+            .0
+            .generate(&params.vae_tile(512))
+            .context("FLUX.3 Image Klein inference failed")?;
+        Ok(images.into_iter().map(DynamicImage::into_rgb8).collect())
     }
 }

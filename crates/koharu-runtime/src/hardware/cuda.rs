@@ -1,174 +1,129 @@
 use std::{
-    ffi::{CStr, c_char, c_int, c_uint},
-    sync::OnceLock,
+    ffi::{CStr, c_int},
+    ptr::null_mut,
+    sync::LazyLock,
 };
 
-use libloading::Library;
+use nvcuda_sys::{
+    CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR,
+    CU_DEVICE_ATTRIBUTE_INTEGRATED, CUDA_SUCCESS, CUdevice, CUdevice_attribute, CUresult, Cuda,
+};
 
-use crate::{Backend, Device, DeviceType};
+use super::{Candidate, Reason};
+use crate::{Backend, Device};
 
-const ATTRIBUTE_INTEGRATED: c_int = 18;
-const ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR: c_int = 75;
-const ATTRIBUTE_COMPUTE_CAPABILITY_MINOR: c_int = 76;
-
-// The bundled CUDA 13.3 runtimes support compute capability 7.5 and newer.
-const MIN_DRIVER_VERSION: c_int = 13030;
+// The bundled runtimes are built with CUDA 13.3 and run on any CUDA 13 driver,
+// as long as each holds compiled code for compute capability 7.5 and newer: a
+// driver older than the toolkit can't compile its PTX.
+const MIN_VERSION: u32 = 13000;
 const MIN_COMPUTE_CAPABILITY: u32 = 75;
 
-type Init = unsafe extern "C" fn(c_uint) -> c_int;
-type DeviceGetCount = unsafe extern "C" fn(*mut c_int) -> c_int;
-type DeviceGet = unsafe extern "C" fn(*mut c_int, c_int) -> c_int;
-type DeviceGetAttribute = unsafe extern "C" fn(*mut c_int, c_int, c_int) -> c_int;
-type DeviceGetName = unsafe extern "C" fn(*mut c_char, c_int, c_int) -> c_int;
-type DeviceTotalMemory = unsafe extern "C" fn(*mut usize, c_int) -> c_int;
-type DriverGetVersion = unsafe extern "C" fn(*mut c_int) -> c_int;
+/// The driver, started once, or none on a system without an NVIDIA GPU.
+static DRIVER: LazyLock<Option<Cuda>> = LazyLock::new(|| {
+    let cuda = unsafe { Cuda::load() }.ok()?;
+    (unsafe { (cuda.cuInit)(0) } == CUDA_SUCCESS).then_some(cuda)
+});
 
-struct Cuda {
-    // Keep the library loaded for as long as its function pointers are used.
-    _library: Library,
-    device_count: c_int,
-    get_device: DeviceGet,
-    get_device_attribute: DeviceGetAttribute,
-    get_device_name: DeviceGetName,
-    get_device_memory: DeviceTotalMemory,
+/// Every device the driver lists, whatever its driver and architecture.
+pub(super) fn probe() -> Vec<Candidate> {
+    candidates().unwrap_or_default()
 }
 
-impl Cuda {
-    fn load() -> Option<Self> {
-        let library = load_library()?;
-        unsafe {
-            let init = *library.get::<Init>(b"cuInit\0").ok()?;
-            let get_device_count = *library.get::<DeviceGetCount>(b"cuDeviceGetCount\0").ok()?;
-            let get_driver_version = *library
-                .get::<DriverGetVersion>(b"cuDriverGetVersion\0")
-                .ok()?;
+fn candidates() -> Option<Vec<Candidate>> {
+    let cuda = DRIVER.as_ref()?;
+    let version = read(|version| unsafe { (cuda.cuDriverGetVersion)(version) })?;
+    let version = u32::try_from(version).ok()?;
+    let count = read(|count| unsafe { (cuda.cuDeviceGetCount)(count) })?;
+    Some(
+        (0..count)
+            .filter_map(|index| candidate(cuda, version, index))
+            .collect(),
+    )
+}
 
-            if init(0) != 0 {
-                return None;
-            }
-
-            let mut driver_version = 0;
-            if get_driver_version(&mut driver_version) != 0 {
-                return None;
-            }
-            if driver_version < MIN_DRIVER_VERSION {
-                tracing::warn!(
-                    driver_version,
-                    required = MIN_DRIVER_VERSION,
-                    "CUDA driver is too old"
-                );
-                return None;
-            }
-
-            let mut device_count = 0;
-            if get_device_count(&mut device_count) != 0 || device_count <= 0 {
-                return None;
-            }
-
-            Some(Self {
-                get_device: *library.get::<DeviceGet>(b"cuDeviceGet\0").ok()?,
-                get_device_attribute: *library
-                    .get::<DeviceGetAttribute>(b"cuDeviceGetAttribute\0")
-                    .ok()?,
-                get_device_name: *library.get::<DeviceGetName>(b"cuDeviceGetName\0").ok()?,
-                get_device_memory: *library
-                    .get::<DeviceTotalMemory>(b"cuDeviceTotalMem_v2\0")
-                    .ok()?,
-                _library: library,
-                device_count,
-            })
-        }
-    }
-
-    fn attribute(&self, handle: c_int, attribute: c_int) -> Option<u32> {
-        let mut value = 0;
-        if unsafe { (self.get_device_attribute)(&mut value, attribute, handle) } != 0 {
-            return None;
-        }
-        u32::try_from(value).ok()
-    }
-
-    fn description(&self, handle: c_int) -> Option<String> {
-        let mut buffer = [0u8; 256];
-        if unsafe {
-            (self.get_device_name)(buffer.as_mut_ptr().cast(), buffer.len() as c_int, handle)
-        } != 0
-        {
-            return None;
-        }
-        let name = CStr::from_bytes_until_nul(&buffer).ok()?;
-        Some(name.to_string_lossy().into_owned())
-    }
-
-    fn device(&self, index: c_int) -> Option<Device> {
-        let mut handle = 0;
-        if unsafe { (self.get_device)(&mut handle, index) } != 0 {
-            return None;
-        }
-
-        let major = self.attribute(handle, ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR)?;
-        let minor = self.attribute(handle, ATTRIBUTE_COMPUTE_CAPABILITY_MINOR)?;
-        let compute_capability = major * 10 + minor;
-        if compute_capability < MIN_COMPUTE_CAPABILITY {
-            return None;
-        }
-
-        let name = format!("CUDA{index}");
-        let description = self.description(handle).unwrap_or_else(|| name.clone());
-        let mut memory_total = 0;
-        if unsafe { (self.get_device_memory)(&mut memory_total, handle) } != 0 {
-            memory_total = 0;
-        }
-        let integrated = self.attribute(handle, ATTRIBUTE_INTEGRATED).unwrap_or(0);
-
-        Some(Device {
-            index: index as usize,
+/// The device at `index`, with its total memory and `version`, the newest CUDA
+/// the driver supports.
+fn candidate(cuda: &Cuda, version: u32, index: c_int) -> Option<Candidate> {
+    let device = read(|device| unsafe { (cuda.cuDeviceGet)(device, index) })?;
+    let major = attribute(cuda, device, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR)?;
+    let minor = attribute(cuda, device, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR)?;
+    let compute_capability = major * 10 + minor;
+    let integrated = attribute(cuda, device, CU_DEVICE_ATTRIBUTE_INTEGRATED);
+    let memory = read(|bytes| unsafe { (cuda.cuDeviceTotalMem_v2)(bytes, device) });
+    let name = format!("CUDA{index}");
+    Some(Candidate {
+        device: Device {
+            description: description(cuda, device).unwrap_or_else(|| name.clone()),
             name,
-            description,
-            backend: Backend::Cuda,
-            device_type: if integrated != 0 {
-                DeviceType::IntegratedGpu
-            } else {
-                DeviceType::Gpu
-            },
-            memory_total,
-            memory_free: 0,
+            index: usize::try_from(index).ok()?,
+            backend: Backend::Cuda { compute_capability },
+            integrated: integrated.is_some_and(|value| value != 0),
+        },
+        memory: memory.unwrap_or(0) as u64,
+        reason: reason(version, compute_capability),
+    })
+}
+
+/// Why the bundled runtimes can't run models on a device, if they can't: they
+/// hold no code for its `compute_capability`, which no driver update helps, or
+/// `version`, the newest CUDA its driver supports, is older than they run on.
+fn reason(version: u32, compute_capability: u32) -> Option<Reason> {
+    if compute_capability < MIN_COMPUTE_CAPABILITY {
+        Some(Reason::Architecture {
             compute_capability,
-            target: None,
+            required: MIN_COMPUTE_CAPABILITY,
         })
+    } else if version < MIN_VERSION {
+        Some(Reason::Driver {
+            version,
+            required: MIN_VERSION,
+        })
+    } else {
+        None
     }
 }
 
-pub(super) fn probe() -> Vec<Device> {
-    static DRIVER: OnceLock<Option<Cuda>> = OnceLock::new();
-    let Some(driver) = DRIVER.get_or_init(Cuda::load) else {
-        return Vec::new();
+fn attribute(cuda: &Cuda, device: CUdevice, attribute: CUdevice_attribute) -> Option<u32> {
+    let value = read(|value| unsafe { (cuda.cuDeviceGetAttribute)(value, attribute, device) })?;
+    u32::try_from(value).ok()
+}
+
+fn description(cuda: &Cuda, device: CUdevice) -> Option<String> {
+    let mut name = [0u8; 256];
+    let result =
+        unsafe { (cuda.cuDeviceGetName)(name.as_mut_ptr().cast(), name.len() as c_int, device) };
+    if result != CUDA_SUCCESS {
+        return None;
+    }
+    let name = CStr::from_bytes_until_nul(&name).ok()?;
+    Some(name.to_string_lossy().into_owned())
+}
+
+/// What `call` writes, when the driver says it succeeded.
+fn read<T: Default>(call: impl FnOnce(*mut T) -> CUresult) -> Option<T> {
+    let mut value = T::default();
+    (call(&mut value) == CUDA_SUCCESS).then_some(value)
+}
+
+/// Holds a reference to the primary context of the device at `index` for the
+/// rest of the process.
+///
+/// libtorch destroys its cached cuFFT plans in a static destructor as its DLL
+/// shuts down. A `torch_cuda.dll` built by the CUDA 13.3 toolkit has let the
+/// context go by then, while the driver, loaded first by the probe, still runs
+/// `cufftDestroy` for real and reads the context's freed memory: an access
+/// violation as the process exits. libtorch and llama.cpp use this same context,
+/// so this only creates it before their first use.
+pub(crate) fn hold_primary_context(index: usize) {
+    let Some(cuda) = DRIVER.as_ref() else {
+        return;
     };
-    (0..driver.device_count)
-        .filter_map(|index| driver.device(index))
-        .collect()
-}
-
-#[cfg(target_os = "windows")]
-fn load_library() -> Option<Library> {
-    // Exclude application-local and working-directory DLLs from driver discovery.
-    unsafe {
-        libloading::os::windows::Library::load_with_flags(
-            "nvcuda.dll",
-            libloading::os::windows::LOAD_LIBRARY_SEARCH_SYSTEM32,
-        )
-        .ok()
-        .map(Into::into)
+    let (mut device, mut context) = (0, null_mut());
+    let mut result = unsafe { (cuda.cuDeviceGet)(&mut device, index as c_int) };
+    if result == CUDA_SUCCESS {
+        result = unsafe { (cuda.cuDevicePrimaryCtxRetain)(&mut context, device) };
     }
-}
-
-#[cfg(target_os = "linux")]
-fn load_library() -> Option<Library> {
-    // The unversioned name may resolve to a toolkit stub instead of the driver.
-    unsafe { Library::new("libcuda.so.1").ok() }
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-fn load_library() -> Option<Library> {
-    None
+    if result != CUDA_SUCCESS {
+        tracing::warn!(status = result, "couldn't hold the CUDA primary context");
+    }
 }

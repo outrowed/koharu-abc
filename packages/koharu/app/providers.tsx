@@ -7,18 +7,11 @@ import { I18nextProvider } from 'react-i18next'
 import { StartupView } from '@/components/app/StartupView'
 import { Updater } from '@/components/app/Updater'
 import ClientOnly from '@/components/ClientOnly'
-import { refreshTranslationModels } from '@/lib/backend'
+import { hear } from '@/lib/events'
+import '@/lib/forkPreferences'
 import i18n from '@/lib/i18n'
-import { pageKey, pagesKey, projectKey, queryClient, refresh } from '@/lib/queries'
-import {
-  receiveCanvas,
-  receiveDownload,
-  receiveStartupState,
-  receiveJob,
-  receiveResources,
-  useKoharuStore,
-} from '@/lib/store'
-import { commands, openEventStream, type ProjectInfo } from '@koharu/bridge/protocol'
+import { queryClient, useProject } from '@/lib/queries'
+import { useKoharuStore } from '@/lib/store'
 import { Toaster } from '@koharu/ui/components/toast'
 import { TooltipProvider } from '@koharu/ui/components/tooltip'
 
@@ -28,59 +21,13 @@ export function Providers({ children }: { children: ReactNode }) {
   useEffect(() => {
     const lifecycle = runtime.current
     lifecycle.active = true
-    const completed = new Map<string, number>()
-
-    const stream = openEventStream({
-      onCanvas: (canvas) => {
-        if (lifecycle.active) receiveCanvas(canvas)
-      },
-      onJob: (job) => {
-        if (!lifecycle.active) return
-        const previous = completed.get(job.id) ?? 0
-        completed.set(job.id, job.completed)
-        receiveJob(job)
-        if (job.completed > previous || job.state !== 'running') {
-          void refresh(projectKey, pagesKey, pageKey).catch(() => undefined)
-        }
-      },
-      onDownload: (download) => {
-        if (lifecycle.active) receiveDownload(download)
-      },
-      onResource: (resources) => {
-        if (lifecycle.active) receiveResources(resources)
-      },
-      onProject: (project) => {
-        if (!lifecycle.active) return
-        const previous = queryClient.getQueryData<ProjectInfo | null>(projectKey)
-        queryClient.setQueryData(projectKey, project)
-        if (previous?.name !== project?.name) {
-          const store = useKoharuStore.getState()
-          store.selectPages(project?.active_page ? [project.active_page] : [])
-          store.selectLayers([])
-        }
-        if (project) {
-          void refresh(pagesKey, pageKey).catch(() => undefined)
-        } else {
-          queryClient.setQueryData(pagesKey, [])
-          queryClient.setQueryData(pageKey, null)
-        }
-      },
-    })
-
     if (!lifecycle.bound) {
       lifecycle.bound = true
-      void refreshTranslationModels().catch(() => undefined)
-      void commands
-        .subscribe()
-        .then((state) => {
-          if (lifecycle.active) receiveStartupState(state)
-        })
-        .catch(() => undefined)
+      void hear(() => lifecycle.active).catch(() => undefined)
     }
 
     return () => {
       lifecycle.active = false
-      stream.close()
     }
   }, [])
 
@@ -91,16 +38,6 @@ export function Providers({ children }: { children: ReactNode }) {
     setLanguage(i18n.language)
     i18n.on('languageChanged', setLanguage)
     return () => i18n.off('languageChanged', setLanguage)
-  }, [])
-
-  useEffect(() => {
-    // Prevent the host webview from applying browser zoom; keep Ctrl+wheel for app handlers.
-    const preventViewportScaling = (event: WheelEvent) => {
-      if (event.ctrlKey) event.preventDefault()
-    }
-
-    window.addEventListener('wheel', preventViewportScaling, { capture: true, passive: false })
-    return () => window.removeEventListener('wheel', preventViewportScaling, { capture: true })
   }, [])
 
   return (
@@ -117,15 +54,18 @@ export function Providers({ children }: { children: ReactNode }) {
   )
 }
 
+/** Shows the starting screen until the open project is read, which waits for the desktop to be
+ * heard, so no change is missed in between. */
 function StartupBoundary({ children }: { children: ReactNode }) {
   const initialized = useKoharuStore((state) => state.initialized)
-  return initialized ? (
+  const project = useProject(initialized).data
+  if (!initialized || project === undefined) return <StartupView />
+
+  return (
     <>
       {children}
       <Updater />
     </>
-  ) : (
-    <StartupView />
   )
 }
 

@@ -13,6 +13,7 @@
     PartialEq,
     strum::Display,
     strum::EnumString,
+    strum::IntoStaticStr,
     strum::EnumIter,
     strum::EnumProperty,
 )]
@@ -30,12 +31,6 @@ pub(crate) enum Target {
     #[cfg(target_os = "linux")]
     #[strum(props(version = 90_500, integrated = false))]
     Gfx950,
-    #[strum(props(version = 100_100, integrated = false))]
-    Gfx1010,
-    #[strum(props(version = 100_101, integrated = false))]
-    Gfx1011,
-    #[strum(props(version = 100_102, integrated = false))]
-    Gfx1012,
     #[strum(props(version = 100_300, integrated = false))]
     Gfx1030,
     #[strum(props(version = 100_301, integrated = false))]
@@ -75,17 +70,10 @@ pub(crate) enum Target {
 }
 
 impl Target {
-    #[allow(unused)]
-    pub(super) fn device_type(self) -> crate::DeviceType {
+    pub(super) fn integrated(self) -> bool {
         use strum::EnumProperty;
 
-        if self
-            .get_bool("integrated")
-            .expect("ROCm target has a device type")
-        {
-            crate::DeviceType::IntegratedGpu
-        } else {
-            crate::DeviceType::Gpu
-        }
+        self.get_bool("integrated")
+            .expect("every ROCm target says whether it's integrated")
     }
 }

@@ -1,63 +1,44 @@
 ---
 title: 'Processing and rendering'
-description: 'Follow incremental stage results through retained frames and the WebGPU canvas.'
-icon: 'layer-group'
+description: 'How code starts a pipeline run, asks the renderer for a page, and how the window composites the interface over the canvas.'
 ---
 
-## Schedule the fixed pipeline
+For scheduling, memory, and the renderer's behaviour as a user sees them, see [models on your GPU](/how-it-works/runtime) and [drawing the page](/how-it-works/rendering). This page covers what code that starts runs or draws pages relies on.
 
-`koharu-pipeline` schedules one stage on one page as its execution unit:
+## Request a run
 
-```mermaid
-flowchart LR
-  detection["Detection"] --> ocr["OCR"] --> translation["Translation"]
-  detection --> inpainting["Inpainting"]
-```
+`koharu-pipeline` takes a request: a target, a set of stages, and optionally settings for that run only. The app's buttons, the canvas, and the agent all start runs this way.
 
-Pages enter in project order. Completed detection makes that page's dependent branches eligible immediately, without waiting for detection on the whole project. At most one job per stage runs at a time, and the number of pages in flight is bounded by the number of selected stages.
+| Target                     | Stages                                             |
+| -------------------------- | -------------------------------------------------- |
+| The project, or some pages | Any of detection, OCR, inpainting, and translation |
+| Some text blocks           | OCR, inpainting, and translation                   |
+| A painted area             | Inpainting, with an optional prompt                |
 
-Stages return semantic patches. The application commits each result, synchronizes the canvas, and records each commit as its own undo step.
+- A request that can't run fails at once: no stages, detection on blocks, a stage other than inpainting on an area, or a page or block the project doesn't hold.
+- What a run reports is kept in order as it happens, the last event saying how it ended, so a caller that looks late still sees everything.
+- Each run is traced: a span from its queuing to its end, under whatever asked for it, and one for each page stage while it runs.
+- Only a stage knows its models. Each writes its result for a page as one undo step labelled with the stage's name.
 
-## Manage residency and stopping
+## Ask for a frame
 
-Accelerator inference uses one admission lane: representative heterogeneous overlap reduced throughput through compute and memory-bandwidth contention. The translation stage takes the lane for every provider, including remote APIs. CPU-only work can keep independent per-model lanes.
+`koharu-renderer` turns a page of the open session into an immutable frame, cheap to share, and draws it with vello on the GPU. Besides pixels, a frame answers what each layer drew: its bounds, whether it shows, a text's resolved layout, its masks merged into one, and its pixels alone, as PSD export needs them.
 
-Models load lazily and remain reusable. When a stage fails with an out-of-memory error, the runner releases the accelerator lane, unloads the other stages' models, waits briefly for a fresh resource sample, and retries once. Any other failure unloads the failing stage's model. A settings change rebuilds the stage runner, so models reload on the next run.
-
-Stopping is cooperative. New stages do not start after a stop request. Active native inference returns safely; an uncommitted result is discarded.
-
-## Prepare a retained frame
-
-`koharu-renderer::Renderer` turns a scene snapshot and page ID into an immutable `Frame` with ordered layers, entity lookup, presentation metadata, dependencies, diagnostics, and vector scenes. It prepares a portable `koharu-rasterizer` bundle for browser display and native readback.
-
-Translation is the only visible text source. Typography, fit relations, fonts, images, visibility, and opacity come from the scene. Callers do not supply a second document model.
+Text size, line breaks, and placement are worked out at every render and nowhere else. Code that needs them, such as placement measuring a page's size, asks the renderer rather than computing its own.
 
 <Note>
-  WebGPU presentation, PNG, layer crops, and PSD consume the same prepared frame. Incremental reuse
-  must produce the same result as a full render.
+  The canvas, PNG and PSD export, thumbnails, and the pipeline's painted areas draw through the same
+  painter on the same GPU, so every output matches what the editor shows.
 </Note>
 
-## Present in the browser
+## Present in the window
 
-The Tauri CEF webview owns the visible surface. React draws the interface; `koharu-canvas` compiles to WASM and renders to an `HTMLCanvasElement` with WebGPU. Camera motion, transform previews, strokes, and sampling stay transient in the browser. Completed edits cross Tauri commands.
+The window draws three layers on its own surface: the native canvas, then the React interface, then any popup the interface opens, such as an open `<select>`. CEF renders the interface off-screen and hands over each paint as a GPU texture where the GPU can take it, or copied through memory otherwise. The page shows wherever the interface is transparent.
 
-<Steps>
-  <Step title='Publish a generation'>
-    A page change announces a generation before its lightweight manifest is requested.
-  </Step>
-  <Step title='Fetch missing resources'>
-    The canvas reports missing content IDs and receives resource packets asynchronously.
-  </Step>
-  <Step title='Activate the complete frame'>
-    The previous page remains visible until the staged generation is ready. Obsolete preparation or
-    requests cannot replace a newer generation.
-  </Step>
-</Steps>
-
-Raster resources use 1024-pixel logical tiles with one-pixel interior sampling gutters. These bound WASM copies and GPU textures while preserving filtered edges. Coordinated CPU/GPU caches avoid resending or uploading unchanged resources when revisiting pages.
+The pointer goes to the canvas where the interface painted nothing over it and to the interface everywhere else. Keys go to the side a press last landed on: after a press on the canvas, to the canvas first and on to the interface when the canvas doesn't take the key. `koharu-canvas` turns the pointer into gestures, previews them in an overlay, and answers edits that the desktop applies like any other writer's.
 
 ## Inspect the desktop result
 
-Validate visual changes in the final Tauri window: adapter availability, device loss, sizing, and display scaling depend on the webview. Native PNG and PSD checks cover the shared readback path.
+Debug builds expose CEF's DevTools protocol at `http://127.0.0.1:4000`, in a browser profile of their own. Use it to inspect and drive the interface. A CDP screenshot shows only the interface, so capture the composited window, canvas included, with the debug build's `capture` command.
 
-Debug builds expose CEF at `http://127.0.0.1:4000`. Use semantic CDP inspection for DOM and canvas lifecycle, and native window capture for final pixels.
+Design and sources: the [`koharu-pipeline`](https://github.com/koharu-rs/koharu/blob/main/crates/koharu-pipeline/README.md), [`koharu-renderer`](https://github.com/koharu-rs/koharu/blob/main/crates/koharu-renderer/README.md), and [`koharu-desktop`](https://github.com/koharu-rs/koharu/blob/main/crates/koharu-desktop/README.md) READMEs.

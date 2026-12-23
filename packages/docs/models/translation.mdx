@@ -1,40 +1,43 @@
 ---
 title: 'Configure translation'
-description: 'Set language, instructions, quantization, sampling, and image input.'
-icon: 'language'
+description: 'Set the model, target language, instructions, reasoning, and image input.'
 ---
 
-Choose output settings in the processing selector or **Settings → Translation**. Koharu captures them when a run starts; edits affect later runs. Provider connections and credentials are read for each request.
+Choose translation settings in the **Translator** section of **Settings → Pipeline**; the processing selector also sets the model and the target language. They are saved with Koharu's settings and apply to every project. Provider connections and credentials are read for each request.
 
 ## Language and instructions
 
-Set the target language and concise instructions for names, terminology, tone, pronouns, formatting, or text that should remain untranslated. Instructions are saved with Koharu's settings and apply to every project; there is no per-project field. Test them on several pages and correct OCR first.
+Choose the **Target language**. Koharu's own system prompt, Index-Translate's translation instruction in English, asks the model to translate each page into it and to answer in the same JSON. Add your own under **Additional instructions**, in any language and form, such as the spelling of names, terminology, tone, pronouns, or text that should remain untranslated; Koharu adds them, as written, after its own prompt. Test them on several pages after correcting OCR.
 
-LFM 2.5 and Ministral 3 support a limited set of target languages, and a run fails when their target is unsupported. Other local models accept every target language Koharu offers.
+A project's own names and terms go in **File → Glossary**: each source text with the translation it always takes, and a note if the model should know more, such as who a name is. Koharu adds the entries a page's text contains after the instructions, so a name is spelled the same on every page. The glossary is kept in the project. It comes from [koharu-context](https://github.com/ofekn1/koharu-context) by ofekn1.
+
+## How pages are translated
+
+Translation is one turn per page, in page order, after the project's earlier pages as they are now, so a translation you corrected is what the model reads next. See [translation](/how-it-works/translation) for what the model receives. Translating selected text blocks is a turn of their page.
+
+Each page is sent as its texts in reading order, and the answer must return every one. A text the model gives back unchanged, such as a copyright line, keeps its original lettering: its clean-up is hidden and it gets no translation.
+
+Koharu retries a page's translation when:
+
+- The answer is malformed or misses a text: once.
+- The answer copies the page before's: once, without the earlier pages.
+- The provider blocks the page or its answer for its content: once, without the earlier pages, which may be what it blocked.
+- The page doesn't fit the model's context window, or fills it: once, without the older half of the earlier pages.
+- A local model's answer is cut off, as when it keeps repeating itself: up to twice, with more randomness, since it would otherwise answer the same way.
+
+A page that still fails, or whose translation is blank, is left untranslated, and [the run goes on](/guides/processing#follow-progress-and-stop-work). With a hosted model, each retry is another request. When a provider is overloaded or limits your rate, Koharu sends the request again up to nine times, for about two and a half minutes or as long as the provider asks, before the run ends.
+
+## Options
+
+| Option    | What it does                                                                                                                                 |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vision    | Sends the page image, 1,280 pixels on its longer side, ahead of the texts; off by default                                                    |
+| Reasoning | Lets the model reason before it answers, at the level you choose; **Provider default** uses the model's own, and **Off** turns reasoning off |
+
+A model that can't take the reasoning level you choose, such as **Off** on a model that always reasons, stops the run and names the setting. Vision works only with a model that reads images; any other model translates without the page image. Both options add time, and on Koharu's own tests with Index-Translate 9B neither read better, so try them on a few pages before keeping them.
 
 ## Local quantization
 
-GGUF models may offer multiple quantizations. Smaller files need less download space and memory, usually at a quality cost. Larger files can be slower or exceed available memory. Hosted providers control their own serving precision.
-
-## Generation controls
-
-| Control                               | What to adjust                                           |
-| ------------------------------------- | -------------------------------------------------------- |
-| Temperature, top P, top K, min P      | Sampling and randomness                                  |
-| Repeat, frequency, presence penalties | Repetition behavior                                      |
-| Maximum output tokens                 | Response length budget                                   |
-| Reasoning                             | Additional reasoning for supported models                |
-| Vision                                | Whether a supported model receives the source page image |
-
-<Tip>
-  Start with provider defaults and change one variable at a time. High randomness tends to make
-  names and terminology less consistent.
-</Tip>
-
-Reasoning can increase latency and token use. Reasoning and vision are dropped silently for a model that does not support them; other unsupported options may be ignored or rejected by a provider or model.
-
-## Text and vision inputs
-
-Text-only requests send semantic source text. With **Vision**, a capable model also receives the source page image. A custom OpenAI-compatible server is assumed to accept images, so turn **Vision** off if it does not support image messages.
+Koharu's local models load their default quantization. To choose another, set the model in `~/.koharu/config.toml` with the quantization after a colon, for example `model = "koharu/index-translate-9b:Q8_0"` under `[pipeline.translator]`. Smaller files need less memory, usually at a quality cost. Hosted providers control their own serving precision.
 
 Generated translations remain editable project data. [Review the wording and page layout](/guides/review) before export.
