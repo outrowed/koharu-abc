@@ -18,7 +18,7 @@ pub enum Detector {
 
 /// The detector, and with `style`, the font model that reads the style of
 /// the lettering it finds.
-pub(super) async fn load(
+pub(crate) async fn load(
     model: Detector,
     style: bool,
     device: &'static Device,

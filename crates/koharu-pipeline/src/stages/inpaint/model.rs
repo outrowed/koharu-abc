@@ -50,9 +50,9 @@ pub enum Inpainter {
 }
 
 /// An inpainter, loaded.
-pub(super) type Model = Box<dyn Inpaint + Send>;
+pub(crate) type Model = Box<dyn Inpaint + Send>;
 
-pub(super) trait Inpaint {
+pub(crate) trait Inpaint {
     /// `image` redrawn where `mask` is set, after `prompt`, which may be
     /// blank, as the model drew it: an edit model on its own grid, and all of
     /// it.

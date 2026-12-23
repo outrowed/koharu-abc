@@ -8,7 +8,7 @@
 
 mod align;
 mod flat;
-mod model;
+pub(crate) mod model;
 mod read;
 mod redraw;
 mod telea;
