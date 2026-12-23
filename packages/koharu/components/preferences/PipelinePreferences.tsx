@@ -24,7 +24,7 @@ import {
   type Model,
   type PipelineConfig,
   type Recognizer,
-  type StageEndpoint,
+  type RemoteEndpointConfig,
   type TranslatorConfig,
 } from '@koharu/ipc/protocol'
 import { Badge } from '@koharu/ui/components/badge'
@@ -405,8 +405,8 @@ function ExecutionFields({
   endpoint,
   onChange,
 }: {
-  endpoint?: StageEndpoint | null
-  onChange: (endpoint: StageEndpoint | null) => void
+  endpoint?: RemoteEndpointConfig | null
+  onChange: (endpoint: RemoteEndpointConfig | null) => void
 }) {
   const { t } = useTranslation()
   const remote = endpoint != null
@@ -421,7 +421,7 @@ function ExecutionFields({
             aria-label={t('settings.pipeline.execution.remote')}
             checked={remote}
             onCheckedChange={(checked) =>
-              onChange(checked ? { base_url: null, model: null } : null)
+              onChange(checked ? { base_url: '', model: null } : null)
             }
           />
         </div>
@@ -432,7 +432,7 @@ function ExecutionFields({
             label={t('settings.pipeline.execution.baseUrl')}
             type='url'
             value={endpoint.base_url ?? ''}
-            onChange={(base_url) => onChange({ ...endpoint, base_url: base_url || null })}
+            onChange={(base_url) => onChange({ ...endpoint, base_url })}
           />
         </PreferenceRow>
       )}

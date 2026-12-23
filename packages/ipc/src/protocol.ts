@@ -334,8 +334,12 @@ export type DetectorConfig = {
   /**  How far a block's mask reaches past its glyphs, in pixels, or a few. */
   dilation?: number | null
   thresholds?: Thresholds
-  /**  The remote server this stage runs on, or `None` to run it here. */
-  remote?: StageEndpoint | null
+  /**
+   *  Where detection runs remotely, when set; the pipeline runs it
+   *  here otherwise, and this setting does nothing in a whole-run
+   *  remote run, which runs its own stages on its models.
+   */
+  remote?: RemoteEndpointConfig | null
 }
 
 /**
@@ -688,8 +692,13 @@ export type InpainterConfig = {
    *  area's can; LaMa, which takes none, ignores it.
    */
   prompt?: string
-  /**  The remote server this stage runs on, or `None` to run it here. */
-  remote?: StageEndpoint | null
+  /**
+   *  Where redrawing runs remotely, when set, for clean-ups and
+   *  Generative Fill's areas alike; the pipeline runs it here
+   *  otherwise, and this setting does nothing in a whole-run remote
+   *  run, which runs its own stages on its models.
+   */
+  remote?: RemoteEndpointConfig | null
 }
 
 /**
@@ -1340,8 +1349,12 @@ export type Recognizer =
 
 export type RecognizerConfig = {
   model?: Recognizer
-  /**  The remote server this stage runs on, or `None` to run it here. */
-  remote?: StageEndpoint | null
+  /**
+   *  Where recognition runs remotely, when set; the pipeline runs it
+   *  here otherwise, and this setting does nothing in a whole-run
+   *  remote run, which runs its own stages on its models.
+   */
+  remote?: RemoteEndpointConfig | null
 }
 
 /**  A pixel rectangle, for pixel writes and reads. */
@@ -1362,6 +1375,18 @@ export type Ref = string
 export type RemoteConfig = {
   /**  Its address, as `http://host:port`. */
   url: string
+}
+
+/**
+ *  Where one stage's inference runs remotely. `base_url` follows the
+ *  whole-run `RemoteConfig`'s idiom, an address as a string that is
+ *  parsed at use; it may name the service root, its `/v1`, or the full
+ *  endpoint path. `model` overrides the model name sent, or the stage's
+ *  configured model when it is blank.
+ */
+export type RemoteEndpointConfig = {
+  base_url?: string
+  model?: string | null
 }
 
 export type RendererConfig = {
@@ -1506,14 +1531,6 @@ export type Span = {
 
 /**  A stage, in the order a page's stages run. */
 export type Stage = 'detect' | 'recognize' | 'inpaint' | 'translate'
-
-/**  A remote server a stage runs on, with its settings. */
-export type StageEndpoint = {
-  /**  Its address, as `http://host:port`, or `None` for the stage's server. */
-  base_url?: string | null
-  /**  The model it runs there, or `None` for the stage's selected model. */
-  model?: string | null
-}
 
 /**  The clone stamp's options, as Photoshop's and with its defaults. */
 export type Stamp = {

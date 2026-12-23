@@ -188,7 +188,7 @@ describe('PipelinePreferences per-stage execution', () => {
     fireEvent.click(screen.getAllByRole('switch', { name: 'Run remotely' })[0])
     expect(onChange).toHaveBeenLastCalledWith({
       ...initial,
-      detector: { ...initial.detector, remote: { base_url: null, model: null } },
+      detector: { ...initial.detector, remote: { base_url: '', model: null } },
     })
 
     fireEvent.change(screen.getByLabelText('Base URL'), {
