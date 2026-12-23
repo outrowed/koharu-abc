@@ -121,3 +121,44 @@ fn a_full_section_round_trips() {
     let written = serde_json::to_value(&config).expect("the section serializes");
     assert_eq!(parse(written).expect("it parses back"), config);
 }
+
+#[test]
+fn a_whole_run_remote_url_must_be_http_or_https() {
+    for url in [
+        "",
+        "ftp://gpu.example",
+        "not a url",
+        "ws://gpu.example",
+        "http://",
+    ] {
+        let section = serde_json::json!({"remote": {"url": url}});
+        assert!(parse(section.clone()).is_err(), "{section}");
+    }
+    for url in ["http://gpu.example:47823", "https://gpu.example/v1"] {
+        let section = serde_json::json!({"remote": {"url": url}});
+        assert!(parse(section.clone()).is_ok(), "{section}");
+    }
+}
+
+#[test]
+fn a_whole_run_remote_and_per_stage_remotes_round_trip_together() {
+    let config = parse(serde_json::json!({
+        "remote": {"url": "http://whole.example:47823"},
+        "detector": {"remote": {"base_url": "http://detect.example:8000/v1"}},
+        "recognizer": {"remote": {"base_url": "http://ocr.example:8000/v1"}},
+        "inpainter": {"remote": {"base_url": "http://inpaint.example:8000/v1"}},
+    }))
+    .expect("both kinds of remote parse");
+    assert_eq!(
+        config.remote.as_ref().map(|remote| remote.url.as_str()),
+        Some("http://whole.example:47823")
+    );
+    assert!(config.is_remote_only());
+    let written = serde_json::to_value(&config).expect("the section serializes");
+    assert_eq!(written["remote"]["url"], "http://whole.example:47823");
+    assert_eq!(
+        written["detector"]["remote"]["base_url"],
+        "http://detect.example:8000/v1"
+    );
+    assert_eq!(parse(written).expect("it parses back"), config);
+}

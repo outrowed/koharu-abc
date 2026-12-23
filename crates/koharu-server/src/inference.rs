@@ -150,14 +150,7 @@ impl Upload {
             while let Some(chunk) = field.chunk().await.map_err(|error| {
                 Rejected::bad(format!("failed reading multipart field: {error}"))
             })? {
-                total = total
-                    .checked_add(chunk.len())
-                    .ok_or_else(|| Rejected::bad("request size overflow"))?;
-                if total > MAX_REQUEST {
-                    return Err(Rejected::bad(format!(
-                        "request exceeds the {MAX_REQUEST}-byte limit"
-                    )));
-                }
+                add_to_total(&mut total, chunk.len())?;
                 bytes.extend_from_slice(&chunk);
             }
             match name.as_str() {
@@ -220,6 +213,30 @@ impl Upload {
             })
             .transpose()
     }
+}
+
+/// Counts `bytes` against the request limit, failing once the total passes
+/// it.
+fn add_to_total(total: &mut usize, bytes: usize) -> Call<()> {
+    *total = total
+        .checked_add(bytes)
+        .ok_or_else(|| Rejected::bad("request size overflow"))?;
+    if *total > MAX_REQUEST {
+        return Err(Rejected::bad(format!(
+            "request exceeds the {MAX_REQUEST}-byte limit"
+        )));
+    }
+    Ok(())
+}
+
+/// Counts a crop's pixels against the batch limit, failing once the total
+/// passes it.
+fn add_pixels(pixels: &mut u64, width: u32, height: u32) -> Call<()> {
+    *pixels += u64::from(width) * u64::from(height);
+    if *pixels > MAX_PIXELS {
+        return Err(Rejected::bad("OCR crop batch exceeds the pixel limit"));
+    }
+    Ok(())
 }
 
 /// An uploaded image decoded within the pixel and side limits, before
@@ -585,10 +602,7 @@ async fn ocr(
     let mut pixels = 0u64;
     for bytes in &upload.images {
         let image = decode(bytes, "OCR crop")?;
-        pixels += u64::from(image.width()) * u64::from(image.height());
-        if pixels > MAX_PIXELS {
-            return Err(Rejected::bad("OCR crop batch exceeds the pixel limit"));
-        }
+        add_pixels(&mut pixels, image.width(), image.height())?;
         crops.push(image);
     }
     let config = RecognizerConfig {
@@ -920,5 +934,28 @@ mod tests {
         assert!(ids.contains(&"Hayai OCR"));
         assert!(ids.contains(&"LaMa"));
         assert!(ids.contains(&"FLUX.3 Klein"));
+    }
+
+    #[test]
+    fn ocr_batch_pixels_are_capped() {
+        let mut pixels = 0;
+        add_pixels(&mut pixels, 8192, 4096).expect("half the cap");
+        add_pixels(&mut pixels, 8192, 4096).expect("at the cap");
+        let Rejected(status, message) =
+            add_pixels(&mut pixels, 8192, 4097).expect_err("over the cap");
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(message.contains("pixel limit"), "{message}");
+    }
+
+    #[test]
+    fn request_bytes_are_capped_at_the_limit() {
+        let mut total = MAX_REQUEST - 1;
+        add_to_total(&mut total, 1).expect("at the limit");
+        let Rejected(status, message) = add_to_total(&mut total, 1).expect_err("over the limit");
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(message.contains("byte limit"), "{message}");
+
+        let mut total = usize::MAX;
+        assert!(add_to_total(&mut total, 1).is_err());
     }
 }
