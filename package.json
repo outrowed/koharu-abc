@@ -12,7 +12,6 @@
     "docs": "bun run --filter @koharu/docs dev",
     "lint": "bun run --filter '@koharu/*' lint",
     "test": "bun run --filter @koharu/app test",
-    "sponsors": "cd .github/sponsorkit && sponsorkit --force",
     "format": "oxfmt packages tests package.json .oxfmtrc.json .vscode",
     "check": "oxfmt --check packages tests package.json .oxfmtrc.json .vscode"
   },
@@ -25,8 +24,6 @@
     "kill-port": "^2.0.1",
     "oxfmt": "^0.83.0",
     "playwright": "1.66.1",
-    "release-please": "17.12.1",
-    "sponsorkit": "^19.0.0",
     "typescript": "^7.1.2"
   },
   "overrides": {

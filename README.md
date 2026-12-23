@@ -231,7 +231,6 @@ If Koharu is useful in your workflow, consider sponsoring the upstream project.
 - [GitHub Sponsors](https://github.com/sponsors/mayocream)
 - [Patreon](https://www.patreon.com/mayocream)
 
-![sponsors](./.github/sponsorkit/sponsors.svg)
 
 ## Contributors ❤️
 
