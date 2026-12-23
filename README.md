@@ -1,34 +1,17 @@
-<h1 align="center">Koharu</h1>
+<h1 align="center">Koharu ABC</h1>
 
-<p align="center">ML-powered manga translator, written in <b>Rust</b>.</p>
-
-<p align="center">
-<a href="https://github.com/koharu-rs/koharu/releases/latest" target="_blank"><img alt="GitHub Downloads (all assets, all releases)" src="https://img.shields.io/github/downloads/koharu-rs/koharu/total?style=for-the-badge&link=https%3A%2F%2Fgithub.com%2Fkoharu-rs%2Fkoharu%2Freleases%2Flatest"></a>
-</p>
+<p align="center">ML-powered manga translator, written in <b>Rust</b> — with a choice of where every vision stage runs.</p>
 
 <p align="center">
-<a href="https://trendshift.io/repositories/20649" target="_blank"><img src="https://trendshift.io/api/badge/repositories/20649" alt="koharu-rs%2Fkoharu | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
+<a href="https://github.com/chynggi/koharu-ft" target="_blank">Upstream: chynggi/koharu-ft</a> · <a href="https://koharu.rs/installation" target="_blank">Getting Started</a> · <a href="https://koharu.rs/" target="_blank">Docs</a>
 </p>
 
-<p align="center">
-<a href="https://koharu.rs/installation" target="_blank">Getting Started</a> · <a href="https://koharu.rs/" target="_blank">Docs</a> · <a href="https://github.com/koharu-rs/koharu/issues" target="_blank">Bug reports</a> · <a href="https://discord.gg/mHvHkxGnUY" target="_blank">Discord</a>
-</p>
-
-<p align="center">
-<a href="https://koharu.rs/ja" target="_blank">日本語</a> | <a href="https://koharu.rs/zh" target="_blank">简体中文</a>
-</p>
-
-Koharu introduces a local-first workflow for manga translation, utilizing the power of ML to automate the process. It combines the capabilities of object detection, OCR, inpainting, and LLMs to create a seamless translation experience.
+Koharu ABC is a fork of [chynggi/koharu-ft](https://github.com/chynggi/koharu-ft) (itself a fork of [koharu-rs/koharu](https://github.com/koharu-rs/koharu)). It keeps Koharu's local-first manga translation workflow — detection, OCR, translation, and inpainting in one editor — and adds flexible execution: each vision stage can run locally, on a per-stage remote inference server, or as part of a whole run sent to a processing server.
 
 > [!NOTE]
-> Koharu runs its vision models and LLMs **locally** on your machine to keep your data private and secure.
-
----
+> By default everything still runs **locally** on your machine. Remote execution is opt-in per stage.
 
 ![screenshot](packages/docs/screenshot.png)
-
-> [!NOTE]
-> Join our [Discord server](https://discord.gg/mHvHkxGnUY) for support and discussion.
 
 ## Features
 
@@ -44,6 +27,31 @@ Koharu introduces a local-first workflow for manga translation, utilizing the po
 - [PNG, JPEG, WebP, AVIF, JPEG XL, CBZ, PDF, and layered PSD export](https://koharu.rs/guides/export) for flattened delivery and layered editing
 - [Reader](https://koharu.rs/guides/reader) for reading a project as a book, two pages at a time
 - [Agent-driven workflow](https://koharu.rs/agent/projects) with an [MCP server](https://koharu.rs/agent/setup) for AI agents
+
+## Where each stage runs
+
+Every vision stage — detection, recognition (OCR), and inpainting — has its own local/remote switch in Settings → Pipeline. Model choice stays separate from execution location: you pick *which model*, then *where it runs*.
+
+| Mode | How it works | Use it when |
+| --- | --- | --- |
+| **Local** (default) | The model runs on this machine, as upstream Koharu does | You have the GPU/VRAM for it |
+| **Per-stage remote** | That one stage's inference goes to a remote endpoint you set (base URL + optional model override) | Only some stages need a bigger GPU, or stages live on different machines |
+| **Whole-run remote** | The whole run (all stages) goes to a `koharu-server` processing server; pages are sent as snapshots and edits come back as undo steps | One server should do the entire job |
+
+The processing server serves both modes:
+
+- Whole runs: `POST /v1/runs` plus `GET /v1/health` (upstream `koharu-server` wire)
+- Per-stage inference: `POST /v1/detect`, `POST /v1/ocr`, `POST /v1/images/edits`, `GET /v1/models`
+
+Inpainting uses the OpenAI-compatible `POST /v1/images/edits` shape for generative and promptless models alike; promptless models (LaMa, MI-GAN, Manga Inpainting) are sent without a prompt. Any server implementing the same three endpoints works — including a standalone worker — as long as it returns contract-valid responses (detection masks are required; OCR answers must match the requested ids).
+
+### Run the processing server
+
+```bash
+cargo run --release -p koharu-server -- --bind 0.0.0.0:47823
+```
+
+On a server host, inference runs on that machine's GPU through the same model cache runs use. Set `KOHARU_SERVER_TOKEN` to require `Authorization: Bearer …` on every route (required automatically when binding beyond loopback). Then point the desktop app at it: Settings → Pipeline → Processing server (whole run), or toggle a single stage to **Run remotely** and enter the base URL (the service root, its `/v1`, or the full endpoint path all work). Per-stage API keys come from the OS credential store (`pipeline-detection`, `pipeline-ocr`, `pipeline-inpainting`) or, on a server, the environment (`KOHARU_SECRET_PIPELINE_DETECTION`, `KOHARU_SECRET_PIPELINE_OCR`, `KOHARU_SECRET_PIPELINE_INPAINTING`).
 
 ## Hardware Acceleration
 
@@ -135,7 +143,7 @@ Ollama and LM Studio, at their local addresses or a base URL you set, and one Op
 
 ## Installation
 
-Download release builds from the [releases page](https://github.com/koharu-rs/koharu/releases/latest). [Installation requirements and first launch](https://koharu.rs/installation) vary by operating system.
+Download release builds from the [releases page](https://github.com/koharu-rs/koharu/releases/latest) of upstream Koharu, or build locally (see Development). [Installation requirements and first launch](https://koharu.rs/installation) vary by operating system.
 
 Builds are available for Windows (x64), macOS (Apple silicon), and Linux (x86-64 and ARM64).
 
@@ -154,6 +162,9 @@ Install on macOS with [Homebrew](https://brew.sh/):
 ```bash
 brew install --cask koharu
 ```
+
+> [!NOTE]
+> The packages above install upstream Koharu. Koharu ABC changes are built from source for now.
 
 ## Troubleshooting
 
@@ -176,7 +187,7 @@ Platform dependencies and validation commands for local builds are listed in [De
 - [Bun](https://bun.sh/) 1.3.14 or later
 - [LLVM](https://llvm.org/) 22.1.8 or later
 - [CMake](https://cmake.org/), and [Ninja](https://ninja-build.org/) on Windows
-- [NASM](https://www.nasm.us/) on x86-64
+- [NASM](https://www.nasm.us/) on x86-64 (the workspace `image` dependency enables its `nasm` feature; a full build fails without it)
 
 ### Install dependencies
 
@@ -198,9 +209,24 @@ bun run build
 
 The executable is written to `target/release`.
 
+### Tests
+
+```bash
+bun run test                                   # frontend (vitest)
+cargo test -p koharu-pipeline -p koharu-server # Rust pipeline + server
+```
+
+Frontend tests need `NODE_ENV=development` when run directly:
+
+```bash
+cd packages/koharu && NODE_ENV=development bunx vitest run
+```
+
+One upstream frontend test (`updater.test.tsx`, Markdown release-notes rendering) currently fails on this tree and on pristine upstream alike; it is unrelated to the remote-execution changes.
+
 ## Sponsorship
 
-If Koharu is useful in your workflow, consider sponsoring the project.
+If Koharu is useful in your workflow, consider sponsoring the upstream project.
 
 - [GitHub Sponsors](https://github.com/sponsors/mayocream)
 - [Patreon](https://www.patreon.com/mayocream)
@@ -209,13 +235,15 @@ If Koharu is useful in your workflow, consider sponsoring the project.
 
 ## Contributors ❤️
 
-Thanks to all the contributors who have helped make Koharu better!
+Thanks to all the upstream contributors who have made Koharu better!
 
 <a href="https://github.com/koharu-rs/koharu/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=koharu-rs/koharu" />
 </a>
 
-## License
+## License and Attribution
+
+Koharu ABC is a fork of [chynggi/koharu-ft](https://github.com/chynggi/koharu-ft), which is a fork of [koharu-rs/koharu](https://github.com/koharu-rs/koharu) by Mayo Takanashi and contributors. The upstream MIT/Apache dual license applies to this fork as well.
 
 Copyright 2025-2026 Mayo Takanashi and Koharu contributors.
 
