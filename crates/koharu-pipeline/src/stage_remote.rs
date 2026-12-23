@@ -18,7 +18,8 @@ use anyhow::{Context as _, anyhow, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use image::{
     DynamicImage, ExtendedColorType, GrayImage, ImageEncoder as _, ImageFormat, ImageReader,
-    Limits, Rgba, RgbaImage, codecs::png::{CompressionType, FilterType, PngEncoder},
+    Limits, Rgba, RgbaImage,
+    codecs::png::{CompressionType, FilterType, PngEncoder},
 };
 use koharu_config::secrets::{ExposeSecret as _, SecretString};
 use koharu_ml::koharu_layout_highres::{Detected, Mask};
@@ -344,15 +345,24 @@ async fn detect_remote(
     // The validator has already bounded the page; this is the local
     // `Detected` itself, so `layout` fits, merges, and orders it exactly
     // as a local page's.
-    Ok(Detected::from_detections(
-        detections
-            .into_iter()
-            .map(|detection| (detection.label, detection.score, detection.bbox, detection.mask)),
-    ))
+    Ok(Detected::from_detections(detections.into_iter().map(
+        |detection| {
+            (
+                detection.label,
+                detection.score,
+                detection.bbox,
+                detection.mask,
+            )
+        },
+    )))
 }
 
 impl WireDetectionsResponse {
-    fn into_detections(self, fallback_width: u32, fallback_height: u32) -> anyhow::Result<Vec<WireDetection>> {
+    fn into_detections(
+        self,
+        fallback_width: u32,
+        fallback_height: u32,
+    ) -> anyhow::Result<Vec<WireDetection>> {
         let image_width = self.image_width.unwrap_or(fallback_width);
         let image_height = self.image_height.unwrap_or(fallback_height);
         ensure!(
@@ -395,7 +405,9 @@ impl WireDetectionsResponse {
             );
             let mask = item
                 .mask
-                .ok_or_else(|| anyhow!("detection {index} is missing an instance segmentation mask"))?
+                .ok_or_else(|| {
+                    anyhow!("detection {index} is missing an instance segmentation mask")
+                })?
                 .into_mask()
                 .with_context(|| format!("invalid mask on detection {index}"))?;
             ensure!(
@@ -518,7 +530,10 @@ async fn ocr_remote(
     let url = resolve_endpoint(&base_url, "v1/ocr");
     let model = endpoint.effective_model(default_model);
 
-    let ids = regions.iter().map(|region| region.id.clone()).collect::<Vec<_>>();
+    let ids = regions
+        .iter()
+        .map(|region| region.id.clone())
+        .collect::<Vec<_>>();
     let mut form = Form::new()
         .text("model", model.to_owned())
         .text("ids", serde_json::to_string(&ids)?);
@@ -687,7 +702,8 @@ async fn inpaint_remote(
         .next()
         .context("remote inpainting response contained no image items")?;
     if let Some(b64) = item.b64_json {
-        let raw = decode_base64(&b64).context("invalid base64 image in remote inpainting response")?;
+        let raw =
+            decode_base64(&b64).context("invalid base64 image in remote inpainting response")?;
         ensure!(
             raw.len() as u64 <= MAX_IMAGE_BYTES,
             "remote inpainting image is {} bytes, over the {MAX_IMAGE_BYTES}-byte limit",
@@ -696,8 +712,9 @@ async fn inpaint_remote(
         return decode_image_bounded(&raw, "remote inpainting");
     }
     if let Some(image_url) = item.url {
-        let parsed_url = Url::parse(&image_url)
-            .with_context(|| format!("invalid image URL in remote inpainting response: {image_url}"))?;
+        let parsed_url = Url::parse(&image_url).with_context(|| {
+            format!("invalid image URL in remote inpainting response: {image_url}")
+        })?;
         // The URL comes from the response body. Accepting any scheme
         // would let a compromised endpoint turn this fetch into a local
         // file read or an internal-network probe, and the bearer token
@@ -708,9 +725,7 @@ async fn inpaint_remote(
         );
         let same_origin = base_url.origin() == parsed_url.origin();
         let mut fetch = client.get(parsed_url.clone()).timeout(INPAINT_TIMEOUT);
-        if same_origin
-            && let Some(token) = token(INPAINTING_SECRET).await?
-        {
+        if same_origin && let Some(token) = token(INPAINTING_SECRET).await? {
             fetch = fetch.bearer_auth(token.expose_secret());
         }
         let fetched = fetch
@@ -739,7 +754,12 @@ fn encode_rgba_png(image: &DynamicImage) -> anyhow::Result<Vec<u8>> {
     let rgba = image.to_rgba8();
     let mut bytes = Cursor::new(Vec::new());
     PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::NoFilter)
-        .write_image(rgba.as_raw(), rgba.width(), rgba.height(), ExtendedColorType::Rgba8)
+        .write_image(
+            rgba.as_raw(),
+            rgba.width(),
+            rgba.height(),
+            ExtendedColorType::Rgba8,
+        )
         .context("failed to encode RGBA PNG")?;
     Ok(bytes.into_inner())
 }
@@ -748,7 +768,12 @@ fn encode_rgb_png(image: &DynamicImage) -> anyhow::Result<Vec<u8>> {
     let rgb = image.to_rgb8();
     let mut bytes = Cursor::new(Vec::new());
     PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::NoFilter)
-        .write_image(rgb.as_raw(), rgb.width(), rgb.height(), ExtendedColorType::Rgb8)
+        .write_image(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            ExtendedColorType::Rgb8,
+        )
         .context("failed to encode RGB PNG")?;
     Ok(bytes.into_inner())
 }

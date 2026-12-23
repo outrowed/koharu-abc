@@ -68,9 +68,7 @@ mod tests {
 
     #[test]
     fn per_stage_remote_endpoints_round_trip() {
-        let endpoint = |name: &str| {
-            serde_json::json!({"base_url": format!("http://{name}:8000/v1"), "model": "m"})
-        };
+        let endpoint = |name: &str| serde_json::json!({"base_url": format!("http://{name}:8000/v1"), "model": "m"});
         let section = serde_json::json!({
             "detector": {"remote": endpoint("detect")},
             "recognizer": {"remote": endpoint("ocr")},
@@ -78,10 +76,19 @@ mod tests {
         });
         let config: PipelineConfig = serde_json::from_value(section).unwrap();
         assert!(config.is_remote_only());
-        assert_eq!(config.detector.remote.as_ref().unwrap().base_url, "http://detect:8000/v1");
-        assert_eq!(config.recognizer.remote.as_ref().unwrap().model.as_deref(), Some("m"));
+        assert_eq!(
+            config.detector.remote.as_ref().unwrap().base_url,
+            "http://detect:8000/v1"
+        );
+        assert_eq!(
+            config.recognizer.remote.as_ref().unwrap().model.as_deref(),
+            Some("m")
+        );
         let back = serde_json::to_value(&config).unwrap();
-        assert_eq!(back["inpainter"]["remote"]["base_url"], "http://inpaint:8000/v1");
+        assert_eq!(
+            back["inpainter"]["remote"]["base_url"],
+            "http://inpaint:8000/v1"
+        );
         // No endpoint set: nothing remote, and nothing serialized.
         let plain = PipelineConfig::default();
         assert!(!plain.is_remote_only());

@@ -33,8 +33,8 @@ use image::{
     imageops,
 };
 use koharu_pipeline::{
-    Detector, DetectorConfig, Inpainter, InpainterConfig, Kind, Layout, Mask, Pipeline,
-    Recognizer, RecognizerConfig, Thresholds,
+    Detector, DetectorConfig, Inpainter, InpainterConfig, Kind, Layout, Mask, Pipeline, Recognizer,
+    RecognizerConfig, Thresholds,
 };
 use serde::Serialize;
 use strum::VariantArray as _;
@@ -79,10 +79,7 @@ impl Rejected {
 
     fn failed(error: anyhow::Error) -> Self {
         tracing::warn!(error = %error, "inference call failed");
-        Self(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("{error:#}"),
-        )
+        Self(StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}"))
     }
 }
 
@@ -107,7 +104,10 @@ fn authorized(token: &Option<String>, headers: &HeaderMap) -> Result<(), Rejecte
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.strip_prefix("Bearer "));
         if bearer != Some(token.as_str()) {
-            return Err(Rejected(StatusCode::UNAUTHORIZED, "a token is needed".to_owned()));
+            return Err(Rejected(
+                StatusCode::UNAUTHORIZED,
+                "a token is needed".to_owned(),
+            ));
         }
     }
     Ok(())
@@ -147,11 +147,9 @@ impl Upload {
                 .ok_or_else(|| Rejected::bad("multipart field has no name"))?
                 .to_owned();
             let mut bytes = Vec::new();
-            while let Some(chunk) = field
-                .chunk()
-                .await
-                .map_err(|error| Rejected::bad(format!("failed reading multipart field: {error}")))?
-            {
+            while let Some(chunk) = field.chunk().await.map_err(|error| {
+                Rejected::bad(format!("failed reading multipart field: {error}"))
+            })? {
                 total = total
                     .checked_add(chunk.len())
                     .ok_or_else(|| Rejected::bad("request size overflow"))?;
@@ -204,7 +202,10 @@ impl Upload {
     }
 
     fn text<'a>(&'a self, field: &str) -> Option<&'a str> {
-        self.fields.get(field).map(|value| value.trim()).filter(|value| !value.is_empty())
+        self.fields
+            .get(field)
+            .map(|value| value.trim())
+            .filter(|value| !value.is_empty())
     }
 
     fn parse<T: std::str::FromStr>(&self, field: &str) -> Call<Option<T>>
@@ -368,7 +369,8 @@ fn inpainter(requested: Option<&str>) -> Call<Inpainter> {
                     || (name == "flux3-klein" && **model == Inpainter::Flux3Klein)
                     || (name == "flux2-klein" && **model == Inpainter::Flux3Klein)
                     || (name == "qwen-image" && **model == Inpainter::QwenImage)
-                    || (name == "qwen-image-uncensored" && **model == Inpainter::QwenImageUncensored)
+                    || (name == "qwen-image-uncensored"
+                        && **model == Inpainter::QwenImageUncensored)
                     || (name == "ideogram-4.6" && **model == Inpainter::Ideogram46)
                     || (name == "manga-inpaintor" && **model == Inpainter::MangaInpainting)
             })
@@ -839,7 +841,9 @@ mod tests {
         assert_eq!(ids(&upload).expect("ids"), vec!["a", "b"]);
         upload.images.pop();
         assert!(ids(&upload).is_err());
-        upload.fields.insert("ids".to_owned(), "[\"a\",\"a\"]".to_owned());
+        upload
+            .fields
+            .insert("ids".to_owned(), "[\"a\",\"a\"]".to_owned());
         upload.images.push(vec![2]);
         assert!(ids(&upload).is_err());
         upload.fields.remove("ids");
@@ -879,10 +883,7 @@ mod tests {
             Recognizer::PaddleOcrVl
         );
         assert!(recognizer(Some("whisper")).is_err());
-        assert_eq!(
-            inpainter(Some("lama")).expect("kebab"),
-            Inpainter::Lama
-        );
+        assert_eq!(inpainter(Some("lama")).expect("kebab"), Inpainter::Lama);
         assert_eq!(
             inpainter(Some("flux3-klein")).expect("serde id"),
             Inpainter::Flux3Klein

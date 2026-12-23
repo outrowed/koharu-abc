@@ -41,10 +41,7 @@ fn png(image: &DynamicImage) -> Vec<u8> {
 async fn ask(address: &str, request: &[u8]) -> (u16, String) {
     let host = address.strip_prefix("http://").expect("an address");
     let mut stream = TcpStream::connect(host).await.expect("connect");
-    stream
-        .write_all(request)
-        .await
-        .expect("send");
+    stream.write_all(request).await.expect("send");
     let mut answer = Vec::new();
     stream.read_to_end(&mut answer).await.expect("read");
     let text = String::from_utf8_lossy(&answer).into_owned();
@@ -53,11 +50,7 @@ async fn ask(address: &str, request: &[u8]) -> (u16, String) {
         .nth(1)
         .and_then(|status| status.parse().ok())
         .expect("a status");
-    let body = text
-        .split("\r\n\r\n")
-        .nth(1)
-        .unwrap_or_default()
-        .to_owned();
+    let body = text.split("\r\n\r\n").nth(1).unwrap_or_default().to_owned();
     (status, body)
 }
 

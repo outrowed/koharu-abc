@@ -80,11 +80,7 @@ pub(crate) async fn recognize(task: &Task, config: &PipelineConfig) -> anyhow::R
             let texts = stage_remote::ocr(remote, &model_name(model), &regions)
                 .await
                 .map_err(Failed)?;
-            let texts: Texts = page
-                .iter()
-                .map(|(block, _)| *block)
-                .zip(texts)
-                .collect();
+            let texts: Texts = page.iter().map(|(block, _)| *block).zip(texts).collect();
             write(member, model, texts).await?;
         }
         return Ok(());

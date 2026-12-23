@@ -156,10 +156,8 @@ pub(crate) async fn inpaint(
             task.started(&[member]);
             let painted = model::Painted::new(remote.clone(), model);
             let cancel = member.cancel.clone();
-            tokio::task::spawn_blocking(move || {
-                redraw::windows(work, &painted, &asked, &cancel)
-            })
-            .await??
+            tokio::task::spawn_blocking(move || redraw::windows(work, &painted, &asked, &cancel))
+                .await??
         }
         Some(_) => work,
         None => {

@@ -162,15 +162,16 @@ impl Pipeline {
                 stage,
             }),
             move |models| {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(models)))
-                    .unwrap_or_else(|panic| {
-                        let message = panic
-                            .downcast_ref::<&str>()
-                            .map(|message| (*message).to_owned())
-                            .or_else(|| panic.downcast_ref::<String>().cloned())
-                            .unwrap_or_default();
-                        Err(anyhow::anyhow!("the model panicked: {message}"))
-                    });
+                let result =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(models)))
+                        .unwrap_or_else(|panic| {
+                            let message = panic
+                                .downcast_ref::<&str>()
+                                .map(|message| (*message).to_owned())
+                                .or_else(|| panic.downcast_ref::<String>().cloned())
+                                .unwrap_or_default();
+                            Err(anyhow::anyhow!("the model panicked: {message}"))
+                        });
                 let _ = sender.send(result);
             },
         );
@@ -229,12 +230,7 @@ impl Pipeline {
             // none of; the ids it answers are dropped with the crops.
             let crops: Vec<(koharu_scene::LayerId, DynamicImage)> = images
                 .iter()
-                .map(|image| {
-                    (
-                        koharu_scene::LayerId(uuid::Uuid::nil()),
-                        image.clone(),
-                    )
-                })
+                .map(|image| (koharu_scene::LayerId(uuid::Uuid::nil()), image.clone()))
                 .collect();
             let ocr = PaddleOcrVl::load().await?;
             let texts = ocr.read(crops).await?;
@@ -279,7 +275,9 @@ impl Pipeline {
         let model = inpainter.model;
         let (image, mask, prompt) = (image.clone(), mask.clone(), prompt.to_owned());
         let receiver = self.queue(Stage::Inpaint, move |models| {
-            let inpainter = models.get(&key, |device| crate::stages::inpaint::model::load(model, device))?;
+            let inpainter = models.get(&key, |device| {
+                crate::stages::inpaint::model::load(model, device)
+            })?;
             let drawn = inpainter.inference(&image, &mask, &prompt)?;
             let fitted = match drawn.dimensions() {
                 (width, height) if (width, height) == image.dimensions() => drawn,

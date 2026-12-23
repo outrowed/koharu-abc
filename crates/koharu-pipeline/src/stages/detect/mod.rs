@@ -8,7 +8,7 @@ mod tree;
 
 use std::collections::BTreeMap;
 
-use koharu_ml::koharu_layout_highres::{Detected, Layout, Options, Typography};
+use koharu_ml::koharu_layout_highres::{Layout, Options, Typography};
 use koharu_ml::yuzumarker_font_detection::Kernel;
 use koharu_scene::{Content, Layer, Op, PageId, Project, locked_inside};
 use kurbo::Rect;

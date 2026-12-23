@@ -322,14 +322,15 @@ impl Inpaint for Painted {
         mask: &GrayImage,
         prompt: &str,
     ) -> anyhow::Result<RgbImage> {
-        tokio::runtime::Handle::current().block_on(stage_remote::inpaint(
-            &self.endpoint,
-            self.model.remote_name(),
-            self.prompt(prompt),
-            &DynamicImage::ImageRgb8(image.clone()),
-            mask,
-        ))
-        .map(|drawn| drawn.to_rgb8())
+        tokio::runtime::Handle::current()
+            .block_on(stage_remote::inpaint(
+                &self.endpoint,
+                self.model.remote_name(),
+                self.prompt(prompt),
+                &DynamicImage::ImageRgb8(image.clone()),
+                mask,
+            ))
+            .map(|drawn| drawn.to_rgb8())
     }
 
     fn generative(&self) -> bool {

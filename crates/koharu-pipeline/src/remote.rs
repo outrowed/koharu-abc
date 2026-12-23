@@ -117,11 +117,11 @@ async fn exchange(
                 .map(|(index, page)| session.snapshot(*page, index))
                 .collect::<koharu_scene::Result<Vec<_>>>()?;
             let meta = session.project().meta().clone();
-            Ok(encode(&RemoteRun {
+            encode(&RemoteRun {
                 meta,
                 pages,
                 request,
-            })?)
+            })
         })
         .await??
     };
