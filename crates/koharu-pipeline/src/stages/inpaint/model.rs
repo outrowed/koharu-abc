@@ -292,12 +292,17 @@ impl Inpainter {
     pub(super) fn is_generative(self) -> bool {
         matches!(
             self,
-            Self::PowerPaint
-                | Self::Flux3Klein
+            Self::Flux3Klein
                 | Self::QwenImage
                 | Self::QwenImageUncensored
                 | Self::Ideogram46
         )
+    }
+
+    /// Whether the model takes a prompt: every model but the mask-filling
+    /// ones that take none.
+    pub(super) fn takes_prompt(self) -> bool {
+        !matches!(self, Self::Lama | Self::MangaInpainting | Self::MiGan)
     }
 
     /// The id the remote service names this model by.
@@ -362,7 +367,7 @@ impl Painted {
     /// What `prompt` is sent as: nothing for a model that takes none,
     /// so no `prompt` field crosses at all.
     fn prompt<'a>(&self, prompt: &'a str) -> Option<&'a str> {
-        match self.model.is_generative() {
+        match self.model.takes_prompt() {
             true => Some(prompt),
             false => None,
         }
@@ -380,4 +385,105 @@ pub(crate) async fn load(model: Inpainter, device: &'static Device) -> anyhow::R
         Inpainter::QwenImageUncensored => Box::new(QwenImageUncensored::load(device).await?),
         Inpainter::Ideogram46 => Box::new(Ideogram46::load(device).await?),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use strum::VariantArray as _;
+
+    use super::*;
+
+    const REMOTE_NAMES: [(Inpainter, &str); 8] = [
+        (Inpainter::Lama, "lama"),
+        (Inpainter::MangaInpainting, "manga-inpainting"),
+        (Inpainter::MiGan, "mi-gan"),
+        (Inpainter::PowerPaint, "powerpaint"),
+        (Inpainter::Flux3Klein, "flux3-klein"),
+        (Inpainter::QwenImage, "qwen-image"),
+        (Inpainter::QwenImageUncensored, "qwen-image-uncensored"),
+        (Inpainter::Ideogram46, "ideogram-4.6"),
+    ];
+
+    #[test]
+    fn remote_name_maps_every_inpainter() {
+        assert_eq!(REMOTE_NAMES.len(), Inpainter::VARIANTS.len());
+        for (model, expected) in REMOTE_NAMES {
+            assert_eq!(model.remote_name(), expected, "{model}");
+        }
+        for model in Inpainter::VARIANTS {
+            assert!(
+                REMOTE_NAMES.iter().any(|(known, _)| *known == *model),
+                "{model}"
+            );
+        }
+    }
+
+    #[test]
+    fn is_generative_maps_the_edit_models_only() {
+        for (model, expected) in [
+            (Inpainter::Lama, false),
+            (Inpainter::MangaInpainting, false),
+            (Inpainter::MiGan, false),
+            (Inpainter::PowerPaint, false),
+            (Inpainter::Flux3Klein, true),
+            (Inpainter::QwenImage, true),
+            (Inpainter::QwenImageUncensored, true),
+            (Inpainter::Ideogram46, true),
+        ] {
+            assert_eq!(model.is_generative(), expected, "{model}");
+        }
+    }
+
+    #[test]
+    fn takes_prompt_covers_the_promptless_models() {
+        for (model, expected) in [
+            (Inpainter::Lama, false),
+            (Inpainter::MangaInpainting, false),
+            (Inpainter::MiGan, false),
+            (Inpainter::PowerPaint, true),
+            (Inpainter::Flux3Klein, true),
+            (Inpainter::QwenImage, true),
+            (Inpainter::QwenImageUncensored, true),
+            (Inpainter::Ideogram46, true),
+        ] {
+            assert_eq!(model.takes_prompt(), expected, "{model}");
+        }
+    }
+
+    #[test]
+    fn painted_prompts_only_models_that_take_one() {
+        for model in Inpainter::VARIANTS {
+            let model = *model;
+            let painted = Painted::new(RemoteEndpointConfig::default(), model);
+            let prompt = "remove the lettering";
+            assert_eq!(
+                painted.prompt(prompt),
+                model.takes_prompt().then_some(prompt),
+                "{model}"
+            );
+            assert_eq!(
+                painted.prompt(""),
+                model.takes_prompt().then_some(""),
+                "{model}"
+            );
+        }
+    }
+
+    #[test]
+    fn painted_reports_generative_pass_and_canceller() {
+        for model in Inpainter::VARIANTS {
+            let model = *model;
+            let painted = Painted::new(RemoteEndpointConfig::default(), model);
+            assert_eq!(
+                <Painted as Inpaint>::generative(&painted),
+                model.is_generative(),
+                "{model}"
+            );
+            assert_eq!(<Painted as Inpaint>::pass(&painted), u32::MAX, "{model}");
+            assert!(
+                <Painted as Inpaint>::canceller(&painted).is_none(),
+                "{model}"
+            );
+        }
+    }
 }

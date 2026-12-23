@@ -82,6 +82,14 @@ pub(crate) struct AreaWork {
     pub(crate) onto: Onto,
 }
 
+/// The prompt a run asks and the layer name an area takes: the area's own
+/// prompt when it carries one, else the section's prompt and an empty name.
+fn wording(own: Option<String>, configured: &str) -> (String, String) {
+    let name = own.clone().unwrap_or_default();
+    let prompt = own.unwrap_or_else(|| configured.to_owned());
+    (name, prompt)
+}
+
 /// A page's scan as it's being filled, and what the model redraws in it.
 struct Work {
     image: RgbImage,
@@ -143,8 +151,7 @@ pub(crate) async fn inpaint(
     // Fill's layer after its prompt.
     let onto = area.as_ref().map_or(Onto::New, |area| area.onto);
     let own = area.and_then(|area| area.prompt.clone());
-    let name = own.clone().unwrap_or_default();
-    let prompt = own.unwrap_or_else(|| config.inpainter.prompt.clone());
+    let (name, prompt) = wording(own, &config.inpainter.prompt);
     let asked = prompt.clone();
     // A remote inpainter redraws window by window at its endpoint, for
     // Generative Fill's areas as for clean-ups alike, whose model this
@@ -205,4 +212,445 @@ fn inside(rect: Rect, x: u32, y: u32) -> bool {
     let (x, y) = (i64::from(x), i64::from(y));
     (i64::from(rect.x)..i64::from(rect.x) + i64::from(rect.width)).contains(&x)
         && (i64::from(rect.y)..i64::from(rect.y) + i64::from(rect.height)).contains(&y)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{io::Cursor, sync::Arc};
+
+    use anyhow::{Context as _, Result};
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use image::{ImageFormat, Rgb};
+    use koharu_scene::{Edit, Hash, Op, PageId, Session};
+    use parking_lot::Mutex;
+    use petgraph::stable_graph::NodeIndex;
+    use serde_json::json;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio_util::sync::CancellationToken;
+
+    use super::*;
+    use crate::{
+        Event, RunId,
+        event::Events,
+        gpu::Gpu,
+        scheduler::{Mode, Priority},
+        stages::Member,
+    };
+
+    fn form_field(body: &[u8], name: &str) -> Option<String> {
+        let text = String::from_utf8_lossy(body);
+        let marker = format!("name=\"{name}\"");
+        let start = text.find(marker.as_str())? + marker.len();
+        let rest = &text[start..];
+        let value = rest.split_once("\r\n\r\n")?.1;
+        let end = value.find("\r\n--").unwrap_or(value.len());
+        Some(value[..end].to_owned())
+    }
+
+    fn decode_chunked(mut raw: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        loop {
+            let Some(line_end) = raw.windows(2).position(|window| window == b"\r\n") else {
+                break;
+            };
+            let line = String::from_utf8_lossy(&raw[..line_end]);
+            let size = usize::from_str_radix(line.trim().split(';').next().unwrap_or(""), 16)
+                .unwrap_or(0);
+            raw = &raw[line_end + 2..];
+            if size == 0 || raw.len() < size {
+                break;
+            }
+            out.extend_from_slice(&raw[..size]);
+            raw = &raw[size..];
+            if raw.starts_with(b"\r\n") {
+                raw = &raw[2..];
+            }
+        }
+        out
+    }
+
+    async fn read_request(stream: &mut tokio::net::TcpStream) -> (String, Vec<u8>) {
+        let mut buffer = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let header_end = loop {
+            let read = stream.read(&mut chunk).await.expect("a request");
+            assert!(read > 0, "the request closed before its headers");
+            buffer.extend_from_slice(&chunk[..read]);
+            if let Some(at) = buffer
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+            {
+                break at;
+            }
+        };
+        let head = String::from_utf8_lossy(&buffer[..header_end]).into_owned();
+        let mut body = buffer[header_end + 4..].to_vec();
+        let length = head.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            if name.trim().eq_ignore_ascii_case("content-length") {
+                value.trim().parse::<usize>().ok()
+            } else {
+                None
+            }
+        });
+        match length {
+            Some(length) => {
+                while body.len() < length {
+                    let read = stream.read(&mut chunk).await.expect("a request body");
+                    if read == 0 {
+                        break;
+                    }
+                    body.extend_from_slice(&chunk[..read]);
+                }
+                body.truncate(length);
+            }
+            None => {
+                while !body.ends_with(b"0\r\n\r\n") {
+                    let read = stream.read(&mut chunk).await.expect("a request body");
+                    if read == 0 {
+                        break;
+                    }
+                    body.extend_from_slice(&chunk[..read]);
+                }
+                body = decode_chunked(&body);
+            }
+        }
+        (head, body)
+    }
+
+    struct MockServer {
+        base_url: String,
+        requests: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    impl Drop for MockServer {
+        fn drop(&mut self) {
+            self.task.abort();
+        }
+    }
+
+    async fn mock_server(content_type: &'static str, body: Vec<u8>) -> MockServer {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let address = listener.local_addr().expect("an address");
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::clone(&requests);
+        let task = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let (head, request_body) = read_request(&mut stream).await;
+                recorded.lock().push((head, request_body));
+                let response_head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(response_head.as_bytes()).await;
+                let _ = stream.write_all(&body).await;
+                let _ = stream.shutdown().await;
+            }
+        });
+        MockServer {
+            base_url: format!("http://{address}"),
+            requests,
+            task,
+        }
+    }
+
+    fn png(image: &RgbImage) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        image.write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)?;
+        Ok(bytes)
+    }
+
+    fn project(scan: &RgbImage, mask: Rect, pixels: &[u8]) -> Result<(tempfile::TempDir, Session, PageId)> {
+        let dir = tempfile::tempdir()?;
+        let mut session =
+            Session::create(dir.path().join("test.khr"), koharu_scene::Meta::default())?;
+        let scan = png(scan)?;
+        let mut ops: Vec<Op> = vec![Op::AddFile {
+            bytes: scan.clone(),
+        }];
+        let mut page_ops: Vec<Op> = serde_json::from_value(json!([
+            {
+                "op": "add_page",
+                "id": "$p",
+                "index": 0,
+                "background": Hash::of(&scan),
+            },
+            {
+                "op": "add_layer",
+                "id": "$b",
+                "page": "$p",
+                "index": 0,
+                "layer": {"kind": "block", "source": {}},
+            },
+            {
+                "op": "write_pixels",
+                "layer": "$b.mask",
+                "rect": mask,
+                "pixels": pixels,
+            },
+        ]))?;
+        ops.append(&mut page_ops);
+        let change = session.apply(Edit {
+            label: "test".to_owned(),
+            ops,
+        })?;
+        Ok((dir, session, change.pages.added[0]))
+    }
+
+    fn checker_scan() -> RgbImage {
+        RgbImage::from_fn(64, 64, |x, y| {
+            if (x + y) % 2 == 0 {
+                Rgb([255, 255, 255])
+            } else {
+                Rgb([0, 0, 0])
+            }
+        })
+    }
+
+    fn stage_task(session: Arc<Mutex<Session>>, page: PageId, events: Events) -> Task {
+        let run = RunId(0);
+        Task {
+            stage: Stage::Inpaint,
+            members: vec![Member {
+                run,
+                job: NodeIndex::new(0),
+                page,
+                index: 0,
+                blocks: None,
+                session,
+                cancel: CancellationToken::new(),
+                started: Default::default(),
+            }],
+            priority: Priority {
+                mode: Mode::Interactive,
+                run,
+                page: 0,
+                stage: Stage::Inpaint,
+            },
+            gpu: Gpu::spawn(tokio::runtime::Handle::current()),
+            events,
+        }
+    }
+
+    #[test]
+    fn an_areas_prompt_takes_precedence_over_the_sections() {
+        assert_eq!(
+            wording(Some("own prompt".to_owned()), "section prompt"),
+            ("own prompt".to_owned(), "own prompt".to_owned())
+        );
+        assert_eq!(
+            wording(None, "section prompt"),
+            (String::new(), "section prompt".to_owned())
+        );
+        assert_eq!(
+            wording(Some(String::new()), "section prompt"),
+            (String::new(), String::new())
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn remote_inpaint_redraws_through_the_edits_endpoint_with_prompt() -> Result<()> {
+        koharu_config::secrets::from_environment();
+        let scan = checker_scan();
+        let scan_png = png(&scan)?;
+        let reply = json!({
+            "data": [{"b64_json": STANDARD.encode(&scan_png)}]
+        });
+        let server = mock_server("application/json", serde_json::to_vec(&reply)?).await;
+        let rect = Rect {
+            x: 20,
+            y: 20,
+            width: 16,
+            height: 16,
+        };
+        let pixels = vec![255u8; 16 * 16];
+        let (_dir, session, page) = project(&scan, rect, &pixels)?;
+        let session = Arc::new(Mutex::new(session));
+        let events = Events::new();
+        let task = stage_task(Arc::clone(&session), page, events.clone());
+        let config = PipelineConfig {
+            inpainter: InpainterConfig {
+                model: Inpainter::Flux3Klein,
+                prompt: "configured prompt".to_owned(),
+                remote: Some(RemoteEndpointConfig {
+                    base_url: server.base_url.clone(),
+                    model: None,
+                }),
+                ..InpainterConfig::default()
+            },
+            ..PipelineConfig::default()
+        };
+        assert!(
+            key(Stage::Inpaint, &config).is_none(),
+            "a remote inpainter takes no GPU turn"
+        );
+        tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            inpaint(&task, &config, None),
+        )
+        .await
+        .context("remote inpaint timed out")??;
+
+        let requests = server.requests.lock();
+        assert_eq!(requests.len(), 1, "one edits request");
+        let (head, body) = &requests[0];
+        let line = head.lines().next().context("a request line")?;
+        assert_eq!(
+            line.split_whitespace().nth(1),
+            Some("/v1/images/edits"),
+            "{line}"
+        );
+        assert_eq!(form_field(body, "model").as_deref(), Some("flux3-klein"));
+        assert_eq!(
+            form_field(body, "prompt").as_deref(),
+            Some("configured prompt")
+        );
+        assert_eq!(form_field(body, "n").as_deref(), Some("1"));
+        assert_eq!(form_field(body, "size").as_deref(), Some("64x64"));
+
+        let started = events
+            .told()
+            .into_iter()
+            .filter(|event| matches!(event, Event::Started { stage: Stage::Inpaint, .. }))
+            .count();
+        assert_eq!(started, 1, "remote inpaint tells started once");
+
+        let session = session.lock();
+        let project = session.project();
+        let blocks = project.blocks(page)?;
+        let layer = project.layer(blocks[0].0)?;
+        let action = layer
+            .attributes
+            .get("c2pa")
+            .and_then(|namespace| namespace.get("inpainting"))
+            .context("an inpainting action")?;
+        assert_eq!(
+            action["softwareAgent"]["name"].as_str(),
+            Some("FLUX.3 Klein")
+        );
+        assert_eq!(
+            action["parameters"]["prompt"].as_str(),
+            Some("configured prompt")
+        );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn remote_inpaint_omits_the_prompt_for_a_promptless_model() -> Result<()> {
+        koharu_config::secrets::from_environment();
+        let scan = checker_scan();
+        let scan_png = png(&scan)?;
+        let reply = json!({
+            "data": [{"b64_json": STANDARD.encode(&scan_png)}]
+        });
+        let server = mock_server("application/json", serde_json::to_vec(&reply)?).await;
+        let rect = Rect {
+            x: 20,
+            y: 20,
+            width: 16,
+            height: 16,
+        };
+        let pixels = vec![255u8; 16 * 16];
+        let (_dir, session, page) = project(&scan, rect, &pixels)?;
+        let session = Arc::new(Mutex::new(session));
+        let events = Events::new();
+        let task = stage_task(Arc::clone(&session), page, events);
+        let config = PipelineConfig {
+            inpainter: InpainterConfig {
+                model: Inpainter::Lama,
+                prompt: "configured prompt".to_owned(),
+                remote: Some(RemoteEndpointConfig {
+                    base_url: server.base_url.clone(),
+                    model: None,
+                }),
+                ..InpainterConfig::default()
+            },
+            ..PipelineConfig::default()
+        };
+        tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            inpaint(&task, &config, None),
+        )
+        .await
+        .context("remote inpaint timed out")??;
+
+        let requests = server.requests.lock();
+        assert_eq!(requests.len(), 1, "one edits request");
+        let (head, body) = &requests[0];
+        let line = head.lines().next().context("a request line")?;
+        assert_eq!(
+            line.split_whitespace().nth(1),
+            Some("/v1/images/edits"),
+            "{line}"
+        );
+        assert_eq!(form_field(body, "model").as_deref(), Some("lama"));
+        assert_eq!(form_field(body, "prompt"), None, "LaMa takes no prompt");
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn remote_inpaint_skips_the_endpoint_when_fill_tiers_rebuilt_the_block() -> Result<()> {
+        koharu_config::secrets::from_environment();
+        let scan = RgbImage::from_pixel(64, 64, Rgb([255, 255, 255]));
+        let scan_png = png(&scan)?;
+        let reply = json!({
+            "data": [{"b64_json": STANDARD.encode(&scan_png)}]
+        });
+        let server = mock_server("application/json", serde_json::to_vec(&reply)?).await;
+        let rect = Rect {
+            x: 20,
+            y: 20,
+            width: 16,
+            height: 16,
+        };
+        let pixels = vec![255u8; 16 * 16];
+        let (_dir, session, page) = project(&scan, rect, &pixels)?;
+        let session = Arc::new(Mutex::new(session));
+        let events = Events::new();
+        let task = stage_task(Arc::clone(&session), page, events);
+        let config = PipelineConfig {
+            inpainter: InpainterConfig {
+                model: Inpainter::Flux3Klein,
+                remote: Some(RemoteEndpointConfig {
+                    base_url: server.base_url.clone(),
+                    model: None,
+                }),
+                ..InpainterConfig::default()
+            },
+            ..PipelineConfig::default()
+        };
+        assert!(key(Stage::Inpaint, &config).is_none());
+        tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            inpaint(&task, &config, None),
+        )
+        .await
+        .context("remote inpaint timed out")??;
+
+        assert!(
+            server.requests.lock().is_empty(),
+            "a filled block must not call the endpoint"
+        );
+        let session = session.lock();
+        let project = session.project();
+        let blocks = project.blocks(page)?;
+        let layer = project.layer(blocks[0].0)?;
+        let action = layer
+            .attributes
+            .get("c2pa")
+            .and_then(|namespace| namespace.get("inpainting"))
+            .context("a fill action")?;
+        assert_eq!(
+            action["parameters"]["fill"].as_str(),
+            Some("color"),
+            "{action}"
+        );
+        Ok(())
+    }
 }
