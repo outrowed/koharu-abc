@@ -38,11 +38,11 @@ fn png(image: &DynamicImage) -> Vec<u8> {
 /// One HTTP/1.1 request over a raw socket, its status and body back.
 /// The body is the (possibly chunked) tail after the headers; tests
 /// read only what an error or the catalog names, never binary.
-async fn ask(address: &str, request: &str) -> (u16, String) {
+async fn ask(address: &str, request: &[u8]) -> (u16, String) {
     let host = address.strip_prefix("http://").expect("an address");
     let mut stream = TcpStream::connect(host).await.expect("connect");
     stream
-        .write_all(request.as_bytes())
+        .write_all(request)
         .await
         .expect("send");
     let mut answer = Vec::new();
@@ -76,16 +76,20 @@ fn multipart(parts: &[(&str, &[u8])]) -> Vec<u8> {
     body
 }
 
-fn post(path: &str, token: Option<&str>, body: &[u8]) -> String {
+fn post(path: &str, token: Option<&str>, body: &[u8]) -> Vec<u8> {
+    // The body carries binary PNGs, so the request stays bytes end to
+    // end; a lossy string round trip would corrupt the payload while
+    // Content-Length still counts the original.
     let mut request = format!(
         "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: multipart/form-data; boundary=----koharu-test-boundary\r\nContent-Length: {}\r\nConnection: close\r\n",
         body.len()
-    );
+    )
+    .into_bytes();
     if let Some(token) = token {
-        request.push_str(&format!("Authorization: Bearer {token}\r\n"));
+        request.extend_from_slice(format!("Authorization: Bearer {token}\r\n").as_bytes());
     }
-    request.push_str("\r\n");
-    request.push_str(&String::from_utf8_lossy(body));
+    request.extend_from_slice(b"\r\n");
+    request.extend_from_slice(body);
     request
 }
 
@@ -119,7 +123,7 @@ async fn the_catalog_lists_every_stage_model() {
     let url = serve(None).await;
     let (status, body) = ask(
         &url,
-        "GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        b"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
     )
     .await;
     assert_eq!(status, 200, "{body}");
