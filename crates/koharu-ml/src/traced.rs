@@ -232,7 +232,13 @@ fn unpickle(bytes: &[u8]) -> Result<(Vec<Value>, usize)> {
                 let Value::Dict(entries) = &mut values[dict] else {
                     bail!("the pickle sets items in a non-dict");
                 };
-                entries.extend(items.as_chunks::<2>().0.iter().map(|pair| (pair[0], pair[1])));
+                entries.extend(
+                    items
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|pair| (pair[0], pair[1])),
+                );
             }
             // BUILD
             b'b' => {
