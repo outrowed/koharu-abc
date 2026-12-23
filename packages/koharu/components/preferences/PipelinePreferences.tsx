@@ -420,9 +420,7 @@ function ExecutionFields({
           <Switch
             aria-label={t('settings.pipeline.execution.remote')}
             checked={remote}
-            onCheckedChange={(checked) =>
-              onChange(checked ? { base_url: '', model: null } : null)
-            }
+            onCheckedChange={(checked) => onChange(checked ? { base_url: '', model: null } : null)}
           />
         </div>
       </PreferenceRow>
