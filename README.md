@@ -5,9 +5,9 @@
 <p align="center">
   <a href="https://github.com/chynggi/koharu-ft"><b>Upstream: chynggi/koharu-ft</b></a>
   ·
-  <a href="https://koharu.rs/installation">Getting Started</a>
+  <a href="packages/docs/installation.mdx">Getting Started</a>
   ·
-  <a href="https://koharu.rs/">Documentation</a>
+  <a href="packages/docs/">Documentation</a>
 </p>
 
 Koharu ABC is a fork of [chynggi/koharu-ft](https://github.com/chynggi/koharu-ft), itself built on [koharu-rs/koharu](https://github.com/koharu-rs/koharu). It keeps Koharu's local-first editor — detection, OCR, translation, and inpainting over your pages, entirely on your machine by default — and adds server execution: point any vision stage at a processing server that has the GPU, and keep editing locally.
@@ -51,7 +51,7 @@ When a stage is remote, no local model is loaded for it. Mixed setups (one stage
 
 ### Desktop app
 
-Download a release build for Windows (x64), macOS (Apple silicon), or Linux (x86-64 / ARM64) from the [upstream releases page](https://github.com/koharu-rs/koharu/releases/latest), or build from source (see [Development](#development)). First launch and per-OS requirements are covered in [Installation](https://koharu.rs/installation).
+Download a release build for Windows (x64), macOS (Apple silicon), or Linux (x86-64 / ARM64) from the [upstream releases page](https://github.com/koharu-rs/koharu/releases/latest), or build from source (see [Development](#development)). First launch and per-OS requirements are covered in [Installation](packages/docs/installation.mdx).
 
 Create a project from images, an archive, or a PDF, then run the pipeline from the editor. Settings → Pipeline holds the model for each stage and, in this fork, its execution location.
 
@@ -79,7 +79,7 @@ Set `KOHARU_SERVER_TOKEN` to require `Authorization: Bearer <token>` on every ro
 
 ## Hardware acceleration
 
-Koharu supports CUDA (Windows/Linux, Turing-class GPU or newer, R580+ driver), ROCm/HIP (supported AMD GPUs on Windows/Linux), Metal (Apple silicon), and Vulkan (Windows/Linux; some models still fall back to CPU). See [Runtime and hardware requirements](https://koharu.rs/hardware) and the [CUDA](https://docs.nvidia.com/datacenter/tesla/drivers/cuda-toolkit-driver-and-architecture-matrix.html) / [ROCm](https://rocm.docs.amd.com/en/docs-10.2.0/compatibility/compatibility-matrix.html) compatibility matrices for exact support.
+Koharu supports CUDA (Windows/Linux, Turing-class GPU or newer, R580+ driver), ROCm/HIP (supported AMD GPUs on Windows/Linux), Metal (Apple silicon), and Vulkan (Windows/Linux; some models still fall back to CPU). See [Runtime and hardware requirements](packages/docs/hardware.mdx) and the [CUDA](https://docs.nvidia.com/datacenter/tesla/drivers/cuda-toolkit-driver-and-architecture-matrix.html) / [ROCm](https://rocm.docs.amd.com/en/docs-10.2.0/compatibility/compatibility-matrix.html) compatibility matrices for exact support.
 
 ## Models
 
@@ -91,7 +91,7 @@ Model catalogs are shared with upstream Koharu.
 
 **Inpainting** — [LaMa](https://huggingface.co/mayocream/lama-manga), [FLUX.3 Image Klein](https://huggingface.co/unsloth/flux-3-image-klein-GGUF), [Qwen-Image 2.1 Turbo](https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF), [Qwen-Image 2.1 Uncensored](https://huggingface.co/chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized), [Ideogram 4.6 dev](https://huggingface.co/leejet/Ideogram-4.6-dev-GGUF).
 
-**Translation** — local GGUF models ([Index-Translate](https://huggingface.co/collections/IndexTeam/index-translate), [Hy-MT3](https://huggingface.co/collections/tencent/hy-mt3), [PLaMo 3 Translate](https://huggingface.co/collections/pfnet/plamo-3-translate), [Sakura](https://huggingface.co/SakuraLLM/Sakura-14B-Qwen3-v2.0beta1-GGUF), Gemma 4 QAT, Qwen 3.5/3.6/3.8/4, Muse Glimmer 1.5, Inkling 2 Mini, and uncensored variants) or hosted providers with your own API key (OpenAI, Anthropic, Google Gemini, xAI, DeepSeek, MiniMax, Moonshot AI, Z.ai, Mistral AI, Xiaomi MiMo, Cohere, OpenRouter, OpenCode Zen/Go, Groq, Together AI, Hugging Face, Venice, Doubleword), ChatGPT / GitHub Copilot / Grok sign-in, or self-hosted Ollama, LM Studio, and any OpenAI-compatible endpoint. See [Vision and inpainting](https://koharu.rs/models/vision) and [Translation](https://koharu.rs/models/translation).
+**Translation** — local GGUF models ([Index-Translate](https://huggingface.co/collections/IndexTeam/index-translate), [Hy-MT3](https://huggingface.co/collections/tencent/hy-mt3), [PLaMo 3 Translate](https://huggingface.co/collections/pfnet/plamo-3-translate), [Sakura](https://huggingface.co/SakuraLLM/Sakura-14B-Qwen3-v2.0beta1-GGUF), Gemma 4 QAT, Qwen 3.5/3.6/3.8/4, Muse Glimmer 1.5, Inkling 2 Mini, and uncensored variants) or hosted providers with your own API key (OpenAI, Anthropic, Google Gemini, xAI, DeepSeek, MiniMax, Moonshot AI, Z.ai, Mistral AI, Xiaomi MiMo, Cohere, OpenRouter, OpenCode Zen/Go, Groq, Together AI, Hugging Face, Venice, Doubleword), ChatGPT / GitHub Copilot / Grok sign-in, or self-hosted Ollama, LM Studio, and any OpenAI-compatible endpoint. See [Vision and inpainting](packages/docs/models/vision.mdx) and [Translation](packages/docs/models/translation.mdx).
 
 ## Development
 
@@ -103,7 +103,7 @@ Development happens in this checkout: Rust workspace (`crates/`), the Tauri desk
 - Bun 1.3.14+
 - LLVM 22.1.8+ and CMake; Ninja on Windows
 - NASM on x86-64 (the workspace `image` dependency enables its `nasm` feature; builds fail without it)
-- Tauri platform dependencies per [Development Setup](https://koharu.rs/development/setup)
+- Tauri platform dependencies per [Development Setup](packages/docs/development/setup.mdx)
 
 ### Setup and run
 
@@ -175,7 +175,7 @@ GitHub Actions run two workflows on every push to `main` and pull request: **Lin
 
 ## Troubleshooting
 
-See upstream [Troubleshooting](https://koharu.rs/reference/troubleshooting) for startup, runtime, model, and provider errors. Koharu logs INFO and above to a file (location in [Formats and data](https://koharu.rs/reference/data#logs)); for verbose logs run with `RUST_LOG=debug` (macOS/Linux) or `$env:RUST_LOG="debug"` (Windows PowerShell).
+See [Troubleshooting](packages/docs/reference/troubleshooting.mdx) for startup, runtime, model, and provider errors. Koharu logs INFO and above to a file (location in [Formats and data](packages/docs/reference/data.mdx)); for verbose logs run with `RUST_LOG=debug` (macOS/Linux) or `$env:RUST_LOG="debug"` (Windows PowerShell).
 
 ## Sponsorship
 
