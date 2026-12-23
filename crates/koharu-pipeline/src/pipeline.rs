@@ -244,7 +244,7 @@ impl Pipeline {
         let images: Vec<DynamicImage> = images.to_vec();
         let receiver = self.queue(Stage::Recognize, move |models| {
             let loaded = models.get(&key, |device| recognize_model::load(model, device))?;
-            match &*loaded {
+            match loaded {
                 recognize_model::Model::Torch(recognizer) => recognizer.inference(&images),
                 recognize_model::Model::PaddleOcrVl(_) => Err(anyhow::anyhow!(
                     "paddleocr-vl reads off the pipeline thread"

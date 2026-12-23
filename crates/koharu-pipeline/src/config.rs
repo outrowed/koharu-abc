@@ -35,6 +35,7 @@ impl PipelineConfig {
     /// Each per-stage endpoint, validated as its stage names it. Config
     /// parsing has no validate hook, so each stage also validates at use,
     /// before any request.
+    #[cfg(test)]
     fn validate_remote(&self) -> anyhow::Result<()> {
         for (stage, remote) in [
             ("detection", &self.detector.remote),

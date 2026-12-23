@@ -70,22 +70,13 @@ const OCR_TIMEOUT: Duration = Duration::from_secs(120);
 /// parsed at use; it may name the service root, its `/v1`, or the full
 /// endpoint path. `model` overrides the model name sent, or the stage's
 /// configured model when it is blank.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[derive(specta::Type)]
 pub struct RemoteEndpointConfig {
     pub base_url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-}
-
-impl Default for RemoteEndpointConfig {
-    fn default() -> Self {
-        Self {
-            base_url: String::new(),
-            model: None,
-        }
-    }
 }
 
 impl RemoteEndpointConfig {
@@ -253,6 +244,9 @@ struct WireDetectionsResponse {
 
 #[derive(Debug, Deserialize)]
 struct WireDetectionJson {
+    // Accepted for wire compatibility but unused: the label string is
+    // authoritative when the layout is built.
+    #[allow(dead_code)]
     #[serde(default)]
     label_id: Option<usize>,
     label: String,
