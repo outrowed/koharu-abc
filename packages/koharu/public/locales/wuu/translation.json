@@ -676,6 +676,14 @@
         "url": "服务器地址",
         "token": "服务器令牌",
         "clearToken": "清脱服务器令牌"
+      },
+      "execution": {
+        "baseUrl": "基本 URL",
+        "description": "搿个步骤在搿台设备浪跑，也好送到远程服务浪跑。",
+        "local": "本地执行",
+        "modelOverride": "模型覆盖（可选）",
+        "modelOverrideHint": "空着就用选好个模型。",
+        "remote": "远程执行"
       }
     },
     "providers": {

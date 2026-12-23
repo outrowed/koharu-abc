@@ -676,6 +676,14 @@
         "url": "Endereço do servidor",
         "token": "Token do servidor",
         "clearToken": "Limpar o token do servidor"
+      },
+      "execution": {
+        "baseUrl": "URL base",
+        "description": "Execute esta etapa neste dispositivo ou envie-a para um serviço remoto.",
+        "local": "Local",
+        "modelOverride": "Modelo substituto (opcional)",
+        "modelOverrideHint": "Deixe vazio para usar o modelo selecionado.",
+        "remote": "Executar remotamente"
       }
     },
     "providers": {

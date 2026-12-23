@@ -676,6 +676,14 @@
         "url": "サーバーのアドレス",
         "token": "サーバーのトークン",
         "clearToken": "サーバーのトークンを消去"
+      },
+      "execution": {
+        "baseUrl": "ベース URL",
+        "description": "このステージをこのデバイスで実行するか、リモートサービスに送ります。",
+        "local": "ローカル",
+        "modelOverride": "モデル上書き（任意）",
+        "modelOverrideHint": "空欄の場合は選択中のモデルを使用します。",
+        "remote": "リモートで実行"
       }
     },
     "providers": {
