@@ -26,10 +26,7 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_env_filter(filter).init();
     let cli = Cli::parse();
     koharu_config::secrets::from_environment();
-    let token = std::env::var(TOKEN).ok().filter(|token| !token.is_empty());
-    if token.is_none() && !cli.bind.ip().is_loopback() {
-        bail!("listening on {} needs {TOKEN} set", cli.bind);
-    }
+    let token = bind_token(cli.bind, std::env::var(TOKEN).ok())?;
     let app = koharu_server::router(Pipeline::new(PipelineConfig::default()), token);
     let listener = tokio::net::TcpListener::bind(cli.bind)
         .await
@@ -41,4 +38,60 @@ async fn main() -> anyhow::Result<()> {
         })
         .await?;
     Ok(())
+}
+
+/// The token a server listens with; an empty value counts as unset, and
+/// anything but a loopback address needs one.
+fn bind_token(bind: SocketAddr, token: Option<String>) -> anyhow::Result<Option<String>> {
+    let token = token.filter(|token| !token.is_empty());
+    if token.is_none() && !bind.ip().is_loopback() {
+        bail!("listening on {} needs {TOKEN} set", bind);
+    }
+    Ok(token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn address(text: &str) -> SocketAddr {
+        text.parse().expect("an address")
+    }
+
+    #[test]
+    fn a_loopback_bind_needs_no_token() {
+        for bind in ["127.0.0.1:47823", "[::1]:47823"] {
+            assert_eq!(
+                bind_token(address(bind), None).expect("loopback"),
+                None,
+                "{bind}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_token_counts_as_unset() {
+        assert_eq!(
+            bind_token(address("127.0.0.1:47823"), Some(String::new())).expect("loopback"),
+            None
+        );
+        let error = bind_token(address("0.0.0.0:47823"), Some(String::new()))
+            .expect_err("an empty token isn't a token");
+        assert!(error.to_string().contains(TOKEN), "{error}");
+    }
+
+    #[test]
+    fn a_non_loopback_bind_needs_a_token() {
+        for bind in ["0.0.0.0:47823", "192.168.1.10:47823", "[::]:47823"] {
+            let error = bind_token(address(bind), None).expect_err("no token");
+            assert!(error.to_string().contains(TOKEN), "{error}");
+            assert!(
+                bind_token(address(bind), Some("secret".to_owned()))
+                    .expect("a token")
+                    .as_deref()
+                    == Some("secret"),
+                "{bind}"
+            );
+        }
+    }
 }

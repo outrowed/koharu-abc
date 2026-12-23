@@ -28,13 +28,21 @@ use tokio::sync::mpsc;
 /// The server's routes, running on `pipeline`; `token`, when there's one,
 /// is what every request must bring as its bearer token.
 pub fn router(pipeline: Pipeline, token: Option<String>) -> Router {
+    router_with(pipeline, token, Arc::new(tokio::sync::Mutex::new(())))
+}
+
+/// The routes on `busy`, the GPU lane a run and each inference call share.
+fn router_with(
+    pipeline: Pipeline,
+    token: Option<String>,
+    busy: Arc<tokio::sync::Mutex<()>>,
+) -> Router {
     // One lane for everything on the GPU: a run holds it while it goes
     // on, and a per-stage inference call holds it while it runs.
-    let busy = Arc::new(tokio::sync::Mutex::new(()));
     let server = Arc::new(Server {
-        pipeline: pipeline.clone(),
-        token: token.clone(),
-        busy: Arc::clone(&busy),
+        pipeline,
+        token,
+        busy,
     });
     Router::new()
         .route("/v1/health", get(|| async { "ok" }))
@@ -159,4 +167,138 @@ fn prepare(body: &[u8]) -> anyhow::Result<(tempfile::TempDir, Session, koharu_pi
         config.inpainter.remote = None;
     }
     Ok((folder, session, request))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        collections::BTreeSet,
+        io::Cursor,
+        net::SocketAddr,
+        sync::Arc,
+    };
+
+    use image::{DynamicImage, GrayImage, ImageFormat};
+    use koharu_pipeline::{PipelineConfig, Request, Stage, Target};
+    use koharu_scene::Meta;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use super::*;
+
+    async fn serve(pipeline: Pipeline, busy: Arc<tokio::sync::Mutex<()>>) -> SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let address = listener.local_addr().expect("an address");
+        let app = router_with(pipeline, None, busy);
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        address
+    }
+
+    async fn ask(address: SocketAddr, request: &[u8]) -> (u16, String) {
+        let mut stream = tokio::net::TcpStream::connect(address)
+            .await
+            .expect("connect");
+        stream.write_all(request).await.expect("send");
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).await.expect("read");
+        let text = String::from_utf8_lossy(&answer).into_owned();
+        let status: u16 = text
+            .split_whitespace()
+            .nth(1)
+            .and_then(|status| status.parse().ok())
+            .expect("a status");
+        let body = text.split("\r\n\r\n").nth(1).unwrap_or_default().to_owned();
+        (status, body)
+    }
+
+    #[test]
+    fn prepare_strips_whole_run_and_per_stage_remote_configs() {
+        let config: PipelineConfig = serde_json::from_value(serde_json::json!({
+            "remote": {"url": "http://whole.example:47823"},
+            "detector": {"remote": {"base_url": "http://detect.example:8000/v1"}},
+            "recognizer": {"remote": {"base_url": "http://ocr.example:8000/v1"}},
+            "inpainter": {"remote": {"base_url": "http://inpaint.example:8000/v1"}},
+        }))
+        .expect("a config");
+        let run = RemoteRun {
+            meta: Meta::default(),
+            pages: Vec::new(),
+            request: Request {
+                target: Target::Project,
+                stages: BTreeSet::from([Stage::Detect]),
+                config: Some(config),
+            },
+        };
+        let body = remote::encode(&run).expect("an encoded run");
+        let (_folder, _session, request) = prepare(&body).expect("a prepared run");
+        let config = request.config.expect("the request keeps its config");
+        assert!(config.remote.is_none());
+        assert!(config.detector.remote.is_none());
+        assert!(config.recognizer.remote.is_none());
+        assert!(config.inpainter.remote.is_none());
+    }
+
+    #[test]
+    fn prepare_keeps_a_request_without_config_unconfigured() {
+        let run = RemoteRun {
+            meta: Meta::default(),
+            pages: Vec::new(),
+            request: Request {
+                target: Target::Project,
+                stages: BTreeSet::from([Stage::Detect]),
+                config: None,
+            },
+        };
+        let body = remote::encode(&run).expect("an encoded run");
+        let (_folder, _session, request) = prepare(&body).expect("a prepared run");
+        assert!(request.config.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_second_run_while_the_lane_is_held_is_refused() {
+        let busy = Arc::new(tokio::sync::Mutex::new(()));
+        let held = Arc::clone(&busy).try_lock_owned().expect("a free lane");
+        let address = serve(Pipeline::new(PipelineConfig::default()), Arc::clone(&busy)).await;
+
+        let (status, body) = ask(
+            address,
+            b"POST /v1/runs HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(status, 409, "{body}");
+        assert!(body.contains("another run is going on"), "{body}");
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn inference_while_the_lane_is_held_is_refused() {
+        let busy = Arc::new(tokio::sync::Mutex::new(()));
+        let held = Arc::clone(&busy).try_lock_owned().expect("a free lane");
+        let address = serve(Pipeline::new(PipelineConfig::default()), Arc::clone(&busy)).await;
+
+        let mut bytes = Vec::new();
+        DynamicImage::ImageLuma8(GrayImage::new(4, 4))
+            .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
+            .expect("a png");
+        let boundary = "----koharu-test-boundary";
+        let mut body = Vec::new();
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            b"Content-Disposition: form-data; name=\"image\"\r\n\r\n",
+        );
+        body.extend_from_slice(&bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let mut request = format!(
+            "POST /v1/detect HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: multipart/form-data; boundary={boundary}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        request.extend_from_slice(&body);
+
+        let (status, body) = ask(address, &request).await;
+        assert_eq!(status, 409, "{body}");
+        assert!(body.contains("another call is going on"), "{body}");
+        drop(held);
+    }
 }

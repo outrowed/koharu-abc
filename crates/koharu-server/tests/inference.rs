@@ -170,6 +170,149 @@ async fn detect_refuses_an_unknown_model_before_loading() {
     assert!(text.contains("unsupported detector model"), "{text}");
 }
 
+#[tokio::test]
+async fn health_answers_ok_without_a_token() {
+    let url = serve(Some("secret")).await;
+    let (status, body) = ask(
+        &url,
+        b"GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("ok"), "{body}");
+}
+
+#[tokio::test]
+async fn the_catalog_requires_the_token_when_one_is_set() {
+    let url = serve(Some("secret")).await;
+    let get = |token: Option<&str>| {
+        let mut request =
+            b"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n".to_vec();
+        if let Some(token) = token {
+            request.extend_from_slice(format!("Authorization: Bearer {token}\r\n").as_bytes());
+        }
+        request.extend_from_slice(b"\r\n");
+        request
+    };
+    let (status, _) = ask(&url, &get(None)).await;
+    assert_eq!(status, 401);
+    let (status, _) = ask(&url, &get(Some("wrong"))).await;
+    assert_eq!(status, 401);
+    let (status, body) = ask(&url, &get(Some("secret"))).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("Koharu Layout HighRes"), "{body}");
+}
+
+#[tokio::test]
+async fn detect_refuses_missing_undecodable_and_oversize_images() {
+    let url = serve(None).await;
+
+    let body = multipart(&[("text_threshold", b"0.5")]);
+    let (status, text) = ask(&url, &post("/v1/detect", None, &body)).await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("image is required"), "{text}");
+
+    let body = multipart(&[("image", b"not an image")]);
+    let (status, text) = ask(&url, &post("/v1/detect", None, &body)).await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("invalid detection image"), "{text}");
+
+    let oversize = png(&DynamicImage::ImageLuma8(GrayImage::new(8193, 1)));
+    let body = multipart(&[("image", &oversize)]);
+    let (status, text) = ask(&url, &post("/v1/detect", None, &body)).await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("invalid detection image"), "{text}");
+}
+
+#[tokio::test]
+async fn detect_refuses_invalid_thresholds() {
+    let url = serve(None).await;
+    let image = png(&DynamicImage::ImageLuma8(GrayImage::new(4, 4)));
+    for field in [
+        "text_threshold",
+        "bubble_threshold",
+        "panel_threshold",
+        "onomatopoeia_threshold",
+    ] {
+        for value in [&b"1.5"[..], &b"-0.1"[..]] {
+            let body = multipart(&[("image", &image), (field, value)]);
+            let (status, text) = ask(&url, &post("/v1/detect", None, &body)).await;
+            assert_eq!(status, 400, "{field}={value:?}: {text}");
+            assert!(text.contains("must be between 0 and 1"), "{text}");
+        }
+    }
+    let body = multipart(&[("image", &image), ("text_threshold", b"high")]);
+    let (status, text) = ask(&url, &post("/v1/detect", None, &body)).await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("invalid text_threshold"), "{text}");
+}
+
+#[tokio::test]
+async fn edits_refuses_other_outputs_and_formats() {
+    let url = serve(None).await;
+    let image = png(&DynamicImage::ImageLuma8(GrayImage::new(4, 4)));
+    let mut gray = GrayImage::new(4, 4);
+    gray.put_pixel(0, 0, Luma([255]));
+    let mask = png(&DynamicImage::ImageLuma8(gray));
+
+    for n in ["0", "2"] {
+        let body = multipart(&[
+            ("image", &image),
+            ("mask", &mask),
+            ("n", n.as_bytes()),
+        ]);
+        let (status, text) = ask(&url, &post("/v1/images/edits", None, &body)).await;
+        assert_eq!(status, 400, "{text}");
+        assert!(text.contains("only one output image is supported"), "{text}");
+    }
+
+    let body = multipart(&[
+        ("image", &image),
+        ("mask", &mask),
+        ("response_format", b"png"),
+    ]);
+    let (status, text) = ask(&url, &post("/v1/images/edits", None, &body)).await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("unsupported response_format"), "{text}");
+
+    let body = multipart(&[("image", &image), ("mask", &mask), ("n", b"two")]);
+    let (status, text) = ask(&url, &post("/v1/images/edits", None, &body)).await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("invalid n"), "{text}");
+}
+
+#[tokio::test]
+async fn upload_refuses_duplicate_fields_too_many_crops_and_long_text() {
+    let url = serve(None).await;
+
+    let body = multipart(&[("image", b"a"), ("image", b"b")]);
+    let (status, text) = ask(&url, &post("/v1/detect", None, &body)).await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("duplicate image field"), "{text}");
+
+    let body = multipart(&[("mask", b"a"), ("mask", b"b")]);
+    let (status, text) = ask(&url, &post("/v1/images/edits", None, &body)).await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("duplicate mask field"), "{text}");
+
+    let body = multipart(&[("model", b"lama"), ("model", b"lama")]);
+    let (status, text) = ask(&url, &post("/v1/detect", None, &body)).await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("duplicate form field"), "{text}");
+
+    let crops = vec![("images", &b"x"[..]); 257];
+    let body = multipart(&crops);
+    let (status, text) = ask(&url, &post("/v1/ocr", None, &body)).await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("too many OCR crops"), "{text}");
+
+    let long = vec![b'a'; 64 * 1024 + 1];
+    let body = multipart(&[("prompt", &long)]);
+    let (status, text) = ask(&url, &post("/v1/images/edits", None, &body)).await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("text field exceeds the limit"), "{text}");
+}
+
 /// A live detection and OCR through this server, on checkpoints a
 /// network can fetch. Downloads them; run explicitly, as the ml crate's
 /// checkpoint tests are.
