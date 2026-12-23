@@ -14,11 +14,17 @@ publish.workspace = true
 [dependencies]
 anyhow = { workspace = true }
 axum = { workspace = true }
+base64 = { workspace = true }
 clap = { workspace = true }
+image = { workspace = true }
 koharu-config = { workspace = true }
 koharu-pipeline = { workspace = true }
 koharu-scene = { workspace = true }
+kurbo = { workspace = true }
 parking_lot = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+strum = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true }
 tokio-stream = { workspace = true }
@@ -27,3 +33,4 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+
