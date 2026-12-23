@@ -152,10 +152,11 @@ fn prepare(body: &[u8]) -> anyhow::Result<(tempfile::TempDir, Session, koharu_pi
     // A server runs what it's sent itself.
     if let Some(config) = &mut request.config {
         config.remote = None;
-        // TODO(coordinator): when the client branch's per-stage
-        // `remote` fields land on DetectorConfig / RecognizerConfig /
-        // InpainterConfig, nil them here too (`config.detector.remote =
-        // None`, etc.), as config.remote is nilled above.
+        // Per-stage remote endpoints name other servers; a server runs
+        // its own stages on its own models, as it does the whole run.
+        config.detector.remote = None;
+        config.recognizer.remote = None;
+        config.inpainter.remote = None;
     }
     Ok((folder, session, request))
 }
