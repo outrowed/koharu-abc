@@ -62,10 +62,10 @@ pub(crate) enum Mode {
 /// A job's place in line; the smallest goes first.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Priority {
-    mode: Mode,
-    run: RunId,
-    page: usize,
-    stage: Stage,
+    pub(crate) mode: Mode,
+    pub(crate) run: RunId,
+    pub(crate) page: usize,
+    pub(crate) stage: Stage,
 }
 
 /// A ready job: its run's place among the runs, and its node.
@@ -106,12 +106,13 @@ impl Scheduler {
     pub(crate) fn spawn(
         config: Arc<RwLock<PipelineConfig>>,
         events: Events,
-    ) -> mpsc::UnboundedSender<Command> {
+    ) -> (mpsc::UnboundedSender<Command>, Gpu) {
         let (sender, commands) = mpsc::unbounded_channel();
+        let gpu = Gpu::spawn(Handle::current());
         let scheduler = Self {
             commands,
             events,
-            gpu: Gpu::spawn(Handle::current()),
+            gpu: gpu.clone(),
             config,
             runs: Vec::new(),
             ahead: Arc::new(Semaphore::new(AHEAD)),
@@ -121,7 +122,7 @@ impl Scheduler {
             idle: None,
         };
         tokio::spawn(scheduler.run());
-        sender
+        (sender, gpu)
     }
 
     async fn run(mut self) {

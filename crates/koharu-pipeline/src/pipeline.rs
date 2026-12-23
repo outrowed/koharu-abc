@@ -6,16 +6,25 @@ use std::{
     time::Duration,
 };
 
+use image::{DynamicImage, GrayImage, RgbImage};
+use koharu_ml::koharu_layout_highres::{Layout, Options as DetectOptions};
 use koharu_scene::{ProjectId, Session};
 use parking_lot::{Mutex, RwLock};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    Error, Event, PipelineConfig, Request, Result, RunId,
+    DetectorConfig, Error, Event, InpainterConfig, PipelineConfig, RecognizerConfig, Request,
+    Result, RunId, Stage,
     event::Events,
+    gpu::{Gpu, Key, Turn},
     remote,
-    scheduler::{Command, Plan, Run, Scheduler},
+    scheduler::{Command, Plan, Priority, Run, Scheduler},
+    stages::{
+        detect::model as detect_model,
+        inpaint::model::Inpaint as _,
+        recognize::{model as recognize_model, paddle_ocr_vl::PaddleOcrVl},
+    },
 };
 
 /// Runs Koharu's models for the app, its canvas, and the agent alike: a
@@ -28,6 +37,7 @@ struct Shared {
     config: Arc<RwLock<PipelineConfig>>,
     events: Events,
     commands: mpsc::UnboundedSender<Command>,
+    gpu: Gpu,
     next: AtomicU64,
     /// Stops the remote runs going on, and is replaced once it has.
     remote: Mutex<CancellationToken>,
@@ -40,11 +50,12 @@ impl Pipeline {
     pub fn new(config: PipelineConfig) -> Self {
         let config = Arc::new(RwLock::new(config));
         let events = Events::new();
-        let commands = Scheduler::spawn(Arc::clone(&config), events.clone());
+        let (commands, gpu) = Scheduler::spawn(Arc::clone(&config), events.clone());
         Self(Arc::new(Shared {
             config,
             events,
             commands,
+            gpu,
             next: AtomicU64::new(0),
             remote: Mutex::new(CancellationToken::new()),
         }))
@@ -131,6 +142,159 @@ impl Pipeline {
     /// Unload Models does.
     pub fn unload(&self) {
         self.send(Command::Unload);
+    }
+
+    /// Queues `work` on the GPU thread at interactive place, answering on
+    /// the channel. A call queued behind a run's waits its turn, so it
+    /// shares the one GPU; a panicking model fails the call.
+    fn queue<T: Send + 'static>(
+        &self,
+        stage: Stage,
+        work: impl FnOnce(&mut crate::gpu::Models) -> anyhow::Result<T> + Send + 'static,
+    ) -> tokio::sync::oneshot::Receiver<anyhow::Result<T>> {
+        let run = RunId(self.0.next.fetch_add(1, Ordering::Relaxed));
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        self.0.gpu.run(
+            Turn::Stage(Priority {
+                mode: crate::scheduler::Mode::Interactive,
+                run,
+                page: 0,
+                stage,
+            }),
+            move |models| {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(models)))
+                    .unwrap_or_else(|panic| {
+                        let message = panic
+                            .downcast_ref::<&str>()
+                            .map(|message| (*message).to_owned())
+                            .or_else(|| panic.downcast_ref::<String>().cloned())
+                            .unwrap_or_default();
+                        Err(anyhow::anyhow!("the model panicked: {message}"))
+                    });
+                let _ = sender.send(result);
+            },
+        );
+        receiver
+    }
+
+    /// Detection on an image outside a project, with `detector`'s model;
+    /// `None` thresholds keep the model's own.
+    pub async fn detect(
+        &self,
+        detector: DetectorConfig,
+        image: &DynamicImage,
+        text: Option<f32>,
+        bubble: Option<f32>,
+        panel: Option<f32>,
+    ) -> anyhow::Result<Layout> {
+        let options = DetectOptions {
+            text,
+            onomatopoeia: match detector.onomatopoeia {
+                true => detector.thresholds.onomatopoeia,
+                false => Some(1.0),
+            },
+            bubble,
+            panel,
+        };
+        let key = {
+            let mut config = self.0.config.read().clone();
+            config.detector = detector;
+            crate::stages::key(Stage::Detect, &config).expect("a detector is Koharu's")
+        };
+        let (model, style) = (detector.model, detector.style);
+        let image = image.clone();
+        let receiver = self.queue(Stage::Detect, move |models| {
+            let (detector, _) =
+                models.get(&key, |device| detect_model::load(model, style, device))?;
+            let detected = detector.inference(&image, &options)?;
+            // The stage reads styles with the font model; a bare layout
+            // does not, so they are not loaded here.
+            Ok(detected.layout(&image.to_rgb8()))
+        });
+        receiver
+            .await
+            .map_err(|_| anyhow::anyhow!("the pipeline ended"))?
+    }
+
+    /// Recognition on crops outside a project, with `recognizer`'s model,
+    /// each crop's text in order. PaddleOCR-VL reads off the GPU thread, as
+    /// in a run, so it is awaited here rather than queued.
+    pub async fn recognize(
+        &self,
+        recognizer: RecognizerConfig,
+        images: &[DynamicImage],
+    ) -> anyhow::Result<Vec<String>> {
+        if recognizer.model == crate::Recognizer::PaddleOcrVl {
+            // `read` names each crop by its block, which a bare call has
+            // none of; the ids it answers are dropped with the crops.
+            let crops: Vec<(koharu_scene::LayerId, DynamicImage)> = images
+                .iter()
+                .map(|image| {
+                    (
+                        koharu_scene::LayerId(uuid::Uuid::nil()),
+                        image.clone(),
+                    )
+                })
+                .collect();
+            let ocr = PaddleOcrVl::load().await?;
+            let texts = ocr.read(crops).await?;
+            return Ok(texts.into_iter().map(|(_, text)| text).collect());
+        }
+        let key = {
+            let mut config = self.0.config.read().clone();
+            config.recognizer = recognizer;
+            crate::stages::key(Stage::Recognize, &config).expect("a recognizer is Koharu's")
+        };
+        let model = recognizer.model;
+        let images: Vec<DynamicImage> = images.to_vec();
+        let receiver = self.queue(Stage::Recognize, move |models| {
+            let loaded = models.get(&key, |device| recognize_model::load(model, device))?;
+            match &*loaded {
+                recognize_model::Model::Torch(recognizer) => recognizer.inference(&images),
+                recognize_model::Model::PaddleOcrVl(_) => Err(anyhow::anyhow!(
+                    "paddleocr-vl reads off the pipeline thread"
+                )),
+            }
+        });
+        receiver
+            .await
+            .map_err(|_| anyhow::anyhow!("the pipeline ended"))?
+    }
+
+    /// Inpainting on an image outside a project, with `inpainter`'s model:
+    /// `image` redrawn where `mask` is set, after `prompt`, fitted back to
+    /// `image`'s size. Promptless models ignore it, as they do in a run.
+    pub async fn inpaint(
+        &self,
+        inpainter: InpainterConfig,
+        image: &RgbImage,
+        mask: &GrayImage,
+        prompt: &str,
+    ) -> anyhow::Result<RgbImage> {
+        let key = {
+            let mut config = self.0.config.read().clone();
+            config.inpainter.model = inpainter.model;
+            crate::stages::key(Stage::Inpaint, &config).expect("an inpainter is Koharu's")
+        };
+        let model = inpainter.model;
+        let (image, mask, prompt) = (image.clone(), mask.clone(), prompt.to_owned());
+        let receiver = self.queue(Stage::Inpaint, move |models| {
+            let inpainter = models.get(&key, |device| crate::stages::inpaint::model::load(model, device))?;
+            let drawn = inpainter.inference(&image, &mask, &prompt)?;
+            let fitted = match drawn.dimensions() {
+                (width, height) if (width, height) == image.dimensions() => drawn,
+                _ => image::imageops::resize(
+                    &drawn,
+                    image.width(),
+                    image.height(),
+                    image::imageops::FilterType::Lanczos3,
+                ),
+            };
+            Ok(fitted)
+        });
+        receiver
+            .await
+            .map_err(|_| anyhow::anyhow!("the pipeline ended"))?
     }
 
     /// Forgets the translation conversation of a project that closed.

@@ -3,7 +3,7 @@
 //! frame, tilt, and direction, and its mask.
 
 mod layers;
-mod model;
+pub(crate) mod model;
 mod tree;
 
 use std::collections::BTreeMap;

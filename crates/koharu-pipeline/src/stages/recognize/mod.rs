@@ -4,8 +4,8 @@
 //! lettering, which would be read as this block's. One call reads every page
 //! the task holds, but for PaddleOCR-VL, which reads a block at a time.
 
-mod model;
-mod paddle_ocr_vl;
+pub(crate) mod model;
+pub(crate) mod paddle_ocr_vl;
 
 use image::{DynamicImage, GrayImage, Luma, Rgb, RgbImage};
 use koharu_scene::{LayerId, Op, Rect};

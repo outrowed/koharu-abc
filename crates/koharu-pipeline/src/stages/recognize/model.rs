@@ -41,14 +41,14 @@ impl Recognizer {
 }
 
 /// A recognizer, loaded.
-pub(super) enum Model {
+pub(crate) enum Model {
     /// One on libtorch, which reads on the GPU thread.
     Torch(Box<dyn Recognize + Send>),
     /// The one on llama.cpp, which reads on a thread of its own.
     PaddleOcrVl(PaddleOcrVl),
 }
 
-pub(super) trait Recognize {
+pub(crate) trait Recognize {
     /// Each image's text, in order.
     fn inference(&self, images: &[DynamicImage]) -> anyhow::Result<Vec<String>>;
 }
@@ -77,7 +77,7 @@ impl Recognize for HayaiOcr {
     }
 }
 
-pub(super) async fn load(model: Recognizer, device: &'static Device) -> anyhow::Result<Model> {
+pub(crate) async fn load(model: Recognizer, device: &'static Device) -> anyhow::Result<Model> {
     Ok(match model {
         Recognizer::MangaOcrAr => Model::Torch(Box::new(MangaOcrAr::load(device).await?)),
         Recognizer::MangaOcrCptFlex => Model::Torch(Box::new(MangaOcrCptFlex::load(device).await?)),
