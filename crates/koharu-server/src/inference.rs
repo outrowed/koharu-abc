@@ -505,10 +505,14 @@ async fn detect(
     let text: Option<f32> = upload.parse("text_threshold")?;
     let bubble: Option<f32> = upload.parse("bubble_threshold")?;
     let panel: Option<f32> = upload.parse("panel_threshold")?;
+    // The client sends the onomatopoeia threshold itself: its config
+    // value, or 1 when onomatopoeia are off, as local `Options` does.
+    let onomatopoeia: Option<f32> = upload.parse("onomatopoeia_threshold")?;
     for (name, value) in [
         ("text_threshold", text),
         ("bubble_threshold", bubble),
         ("panel_threshold", panel),
+        ("onomatopoeia_threshold", onomatopoeia),
     ] {
         if let Some(value) = value
             && !(value.is_finite() && (0.0..=1.0).contains(&value))
@@ -521,10 +525,7 @@ async fn detect(
         onomatopoeia: true,
         style: false,
         dilation: None,
-        thresholds: Thresholds {
-            text,
-            onomatopoeia: None,
-        },
+        thresholds: Thresholds { text, onomatopoeia },
     };
     let _lane = lane(&state)?;
     let layout = state
