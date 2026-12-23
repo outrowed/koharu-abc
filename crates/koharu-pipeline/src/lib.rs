@@ -16,7 +16,7 @@ mod stages;
 pub use config::PipelineConfig;
 pub use error::{Error, Result};
 pub use event::{Event, Outcome, RunId};
-pub use koharu_ml::koharu_layout_highres::{Kind, Layout, Mask};
+pub use koharu_ml::koharu_layout_highres::{Bubble, Kind, Layout, Lettering, Mask, Panel};
 pub use pipeline::Pipeline;
 pub use remote::RemoteConfig;
 pub use request::{Area, Onto, Request, Stage, Target};

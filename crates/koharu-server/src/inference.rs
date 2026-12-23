@@ -69,6 +69,7 @@ pub(crate) fn router() -> Router<Arc<crate::Server>> {
 /// What a call failed with, as its status: a client's own mistake 400,
 /// a busy server 409 (as a run's is), a model the server cannot run 500.
 /// The body names it in JSON, as the wire's callers read errors so.
+#[derive(Debug)]
 struct Rejected(StatusCode, String);
 
 impl Rejected {
@@ -241,7 +242,7 @@ fn decode(bytes: &[u8], label: &str) -> Call<DynamicImage> {
             image.height()
         )));
     }
-    image
+    Ok(image)
 }
 
 /// The OpenAI edits mask as the pipeline's own: pixels the alpha marks
@@ -335,10 +336,10 @@ fn recognizer(requested: Option<&str>) -> Call<Recognizer> {
             .find(|model| {
                 model.to_string() == name
                     || kebab(model) == name
-                    || (name == "manga-ocr" && *model == Recognizer::MangaOcrAr)
-                    || (name == "paddle-ocr-vl" && *model == Recognizer::PaddleOcrVl)
-                    || (name == "paddleocr-vl-1.6" && *model == Recognizer::PaddleOcrVl)
-                    || (name == "paddleocr-vl-1.6-manga-lora" && *model == Recognizer::PaddleOcrVl)
+                    || (name == "manga-ocr" && **model == Recognizer::MangaOcrAr)
+                    || (name == "paddle-ocr-vl" && **model == Recognizer::PaddleOcrVl)
+                    || (name == "paddleocr-vl-1.6" && **model == Recognizer::PaddleOcrVl)
+                    || (name == "paddleocr-vl-1.6-manga-lora" && **model == Recognizer::PaddleOcrVl)
             })
             .copied()
             .ok_or_else(|| {
@@ -364,12 +365,12 @@ fn inpainter(requested: Option<&str>) -> Call<Inpainter> {
             .find(|model| {
                 model.to_string() == name
                     || kebab(model) == name
-                    || (name == "flux3-klein" && *model == Inpainter::Flux3Klein)
-                    || (name == "flux2-klein" && *model == Inpainter::Flux3Klein)
-                    || (name == "qwen-image" && *model == Inpainter::QwenImage)
-                    || (name == "qwen-image-uncensored" && *model == Inpainter::QwenImageUncensored)
-                    || (name == "ideogram-4.6" && *model == Inpainter::Ideogram46)
-                    || (name == "manga-inpaintor" && *model == Inpainter::MangaInpainting)
+                    || (name == "flux3-klein" && **model == Inpainter::Flux3Klein)
+                    || (name == "flux2-klein" && **model == Inpainter::Flux3Klein)
+                    || (name == "qwen-image" && **model == Inpainter::QwenImage)
+                    || (name == "qwen-image-uncensored" && **model == Inpainter::QwenImageUncensored)
+                    || (name == "ideogram-4.6" && **model == Inpainter::Ideogram46)
+                    || (name == "manga-inpaintor" && **model == Inpainter::MangaInpainting)
             })
             .copied()
             .ok_or_else(|| {
@@ -526,6 +527,7 @@ async fn detect(
         style: false,
         dilation: None,
         thresholds: Thresholds { text, onomatopoeia },
+        remote: None,
     };
     let _lane = lane(&state)?;
     let layout = state
@@ -589,6 +591,7 @@ async fn ocr(
     }
     let config = RecognizerConfig {
         model: recognizer(upload.model().as_deref())?,
+        remote: None,
     };
     let _lane = lane(&state)?;
     let texts = state
@@ -729,7 +732,7 @@ mod tests {
     use image::{GenericImageView as _, ImageFormat, RgbaImage};
 
     use super::*;
-    use koharu_ml::koharu_layout_highres::{Bubble, Lettering, Mask as PipelineMask, Panel};
+    use koharu_pipeline::{Bubble, Lettering, Mask as PipelineMask, Panel};
 
     #[test]
     fn an_alpha_mask_marks_transparent_pixels_for_redraw() {
