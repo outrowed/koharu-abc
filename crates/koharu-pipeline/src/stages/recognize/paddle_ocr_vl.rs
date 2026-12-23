@@ -47,7 +47,7 @@ impl PaddleOcrVl {
     }
 
     /// The text of each of a page's `crops`.
-    pub(super) async fn read(&self, crops: Crops) -> Result<Texts> {
+    pub(crate) async fn read(&self, crops: Crops) -> Result<Texts> {
         let mut texts = Vec::with_capacity(crops.len());
         for (block, crop) in crops {
             texts.push((block, self.text(crop).await?));

@@ -196,12 +196,12 @@ impl Pipeline {
             bubble,
             panel,
         };
+        let (model, style) = (detector.model, detector.style);
         let key = {
             let mut config = self.0.config.read().clone();
             config.detector = detector;
             crate::stages::key(Stage::Detect, &config).expect("a detector is Koharu's")
         };
-        let (model, style) = (detector.model, detector.style);
         let image = image.clone();
         let receiver = self.queue(Stage::Detect, move |models| {
             let (detector, _) =
@@ -240,12 +240,12 @@ impl Pipeline {
             let texts = ocr.read(crops).await?;
             return Ok(texts.into_iter().map(|(_, text)| text).collect());
         }
+        let model = recognizer.model;
         let key = {
             let mut config = self.0.config.read().clone();
             config.recognizer = recognizer;
             crate::stages::key(Stage::Recognize, &config).expect("a recognizer is Koharu's")
         };
-        let model = recognizer.model;
         let images: Vec<DynamicImage> = images.to_vec();
         let receiver = self.queue(Stage::Recognize, move |models| {
             let loaded = models.get(&key, |device| recognize_model::load(model, device))?;
