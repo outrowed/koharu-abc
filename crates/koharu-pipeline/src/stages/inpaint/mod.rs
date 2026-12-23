@@ -32,7 +32,7 @@ use self::{
     windows::{Region, Window},
 };
 use super::{Task, action, key};
-use crate::{Area, Onto, PipelineConfig, Stage};
+use crate::{Area, Onto, PipelineConfig, Stage, stage_remote::RemoteEndpointConfig};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,6 +47,12 @@ pub struct InpainterConfig {
     /// What the model is asked when a run brings no prompt of its own, as an
     /// area's can; LaMa, which takes none, ignores it.
     pub prompt: String,
+    /// Where redrawing runs remotely, when set, for clean-ups and
+    /// Generative Fill's areas alike; the pipeline runs it here
+    /// otherwise, and this setting does nothing in a whole-run remote
+    /// run, which runs its own stages on its models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteEndpointConfig>,
 }
 
 impl Default for InpainterConfig {
@@ -64,6 +70,7 @@ impl Default for InpainterConfig {
                 Remove all the text, including dialogue, sound effects, and handwritten notes.
                 Leave speech bubbles empty and keep everything else exactly the same."}
             .to_owned(),
+            remote: None,
         }
     }
 }
@@ -131,7 +138,6 @@ pub(crate) async fn inpaint(
     let Some(work) = work else {
         return Ok(());
     };
-    let key = key(Stage::Inpaint, config).expect("an inpainter is Koharu's");
     let model = config.inpainter.model;
     // An area's own prompt names its layer, as Photoshop names a Generative
     // Fill's layer after its prompt.
@@ -140,25 +146,44 @@ pub(crate) async fn inpaint(
     let name = own.clone().unwrap_or_default();
     let prompt = own.unwrap_or_else(|| config.inpainter.prompt.clone());
     let asked = prompt.clone();
-    let (cancel, runtime) = (member.cancel.clone(), Handle::current());
-    let work = task
-        .inference(&[member], move |models| {
-            // What the fill tiers rebuilt all of needs no model.
-            if work.regions.is_empty() {
-                return Ok(work);
-            }
-            let inpainter = models.get(&key, |device| model::load(model, device))?;
-            // Stop ends the redraw under way as well as the windows after it.
-            let _stop = inpainter.canceller().map(|canceller| {
-                let cancel = cancel.clone();
-                AbortOnDropHandle::new(runtime.spawn(async move {
-                    cancel.cancelled().await;
-                    canceller.cancel();
-                }))
-            });
-            redraw::windows(work, inpainter.as_ref(), &asked, &cancel)
-        })
-        .await?;
+    // A remote inpainter redraws window by window at its endpoint, for
+    // Generative Fill's areas as for clean-ups alike, whose model this
+    // endpoint also serves — on a blocking thread, as `read` runs here,
+    // with no GPU turn. Like the local path, it needs no model when the
+    // fill tiers rebuilt all of.
+    let work = match &config.inpainter.remote {
+        Some(remote) if !work.regions.is_empty() => {
+            task.started(&[member]);
+            let painted = model::Painted::new(remote.clone(), model);
+            let cancel = member.cancel.clone();
+            tokio::task::spawn_blocking(move || {
+                redraw::windows(work, &painted, &asked, &cancel)
+            })
+            .await??
+        }
+        Some(_) => work,
+        None => {
+            let key = key(Stage::Inpaint, config).expect("an inpainter is Koharu's");
+            let (cancel, runtime) = (member.cancel.clone(), Handle::current());
+            task.inference(&[member], move |models| {
+                // What the fill tiers rebuilt all of needs no model.
+                if work.regions.is_empty() {
+                    return Ok(work);
+                }
+                let inpainter = models.get(&key, |device| model::load(model, device))?;
+                // Stop ends the redraw under way as well as the windows after it.
+                let _stop = inpainter.canceller().map(|canceller| {
+                    let cancel = cancel.clone();
+                    AbortOnDropHandle::new(runtime.spawn(async move {
+                        cancel.cancelled().await;
+                        canceller.cancel();
+                    }))
+                });
+                redraw::windows(work, inpainter.as_ref(), &asked, &cancel)
+            })
+            .await?
+        }
+    };
     let page = member.page;
     let parameters = (!prompt.trim().is_empty()).then(|| serde_json::json!({"prompt": prompt}));
     let made = action("c2pa.created", &model.to_string(), parameters);

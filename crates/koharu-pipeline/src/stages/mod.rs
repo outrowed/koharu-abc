@@ -245,11 +245,15 @@ pub(crate) async fn run(task: Task, inputs: Inputs) -> anyhow::Result<()> {
     }
 }
 
-/// The model of Koharu's that `config` has `stage` load; `None` for a hosted
-/// translation, which loads none and doesn't wait for the GPU.
+/// The model of Koharu's that `config` has `stage` load; `None` for a
+/// hosted translation, which loads none and doesn't wait for the GPU,
+/// and for a stage whose inference runs at its own remote endpoint.
 pub(crate) fn key(stage: Stage, config: &PipelineConfig) -> Option<Key> {
     let name = match stage {
         Stage::Detect => {
+            if config.detector.remote.is_some() {
+                return None;
+            }
             let detector = &config.detector;
             // With the font model, it's another load.
             match detector.style {
@@ -257,8 +261,18 @@ pub(crate) fn key(stage: Stage, config: &PipelineConfig) -> Option<Key> {
                 false => detector.model.to_string(),
             }
         }
-        Stage::Recognize => config.recognizer.model.to_string(),
-        Stage::Inpaint => config.inpainter.model.to_string(),
+        Stage::Recognize => {
+            if config.recognizer.remote.is_some() {
+                return None;
+            }
+            config.recognizer.model.to_string()
+        }
+        Stage::Inpaint => {
+            if config.inpainter.remote.is_some() {
+                return None;
+            }
+            config.inpainter.model.to_string()
+        }
         Stage::Translate => {
             let translator = &config.translator;
             // A `vendor/model` reference: koharu-llm runs only its own

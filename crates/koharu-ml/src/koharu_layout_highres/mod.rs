@@ -123,6 +123,27 @@ impl KoharuLayoutHighres {
 pub struct Detected(Vec<Detection>);
 
 impl Detected {
+    /// Detections found elsewhere, as `inference` finds them: each
+    /// detection's label, score, box, and mask, before `layout` relates
+    /// them. A remote detection service answers in this form, so its
+    /// page lays out exactly as a local one's does.
+    #[must_use]
+    pub fn from_detections(
+        detections: impl IntoIterator<Item = (String, f32, [f32; 4], Mask)>,
+    ) -> Self {
+        Self(
+            detections
+                .into_iter()
+                .map(|(label, score, bbox, mask)| Detection {
+                    label,
+                    score,
+                    bbox,
+                    mask,
+                })
+                .collect(),
+        )
+    }
+
     /// The layout on `page`, the image `inference` ran on: its text and
     /// onomatopoeia in reading order, its bubbles with the room each of
     /// their texts has, and its panels.
