@@ -351,7 +351,6 @@ pub(crate) fn held(outline: &BezPath, rect: Rect) -> GrayImage {
 
 #[cfg(test)]
 mod tests {
-    use strum::VariantArray as _;
     use serde_json::json;
 
     use super::*;
@@ -438,10 +437,10 @@ mod tests {
     #[test]
     fn chosen_lists_only_the_models_that_local_stages_load() {
         let config = PipelineConfig::default();
-        let chosen: Vec<Key> = chosen(&config).collect();
-        let stages: Vec<Stage> = chosen.iter().map(|key| key.stage).collect();
+        let models: Vec<Key> = chosen(&config).collect();
+        let stages: Vec<Stage> = models.iter().map(|key| key.stage).collect();
         assert_eq!(stages, Stage::VARIANTS.to_vec());
-        assert_eq!(chosen.len(), 4);
+        assert_eq!(models.len(), 4);
 
         let mut hosted = PipelineConfig::default();
         hosted.detector.remote = Some(remote());
