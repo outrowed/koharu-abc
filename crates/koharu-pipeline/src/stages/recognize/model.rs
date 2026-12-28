@@ -89,8 +89,6 @@ pub(crate) async fn load(model: Recognizer, device: &'static Device) -> anyhow::
 
 #[cfg(test)]
 mod tests {
-    use strum::VariantArray as _;
-
     use super::*;
 
     #[test]

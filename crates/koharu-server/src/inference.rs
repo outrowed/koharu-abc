@@ -745,7 +745,7 @@ async fn inpaint(
 
 #[cfg(test)]
 mod tests {
-    use image::{GenericImageView as _, ImageFormat, RgbaImage};
+    use image::{ImageFormat, RgbaImage};
 
     use super::*;
     use koharu_pipeline::{Bubble, Lettering, Mask as PipelineMask, Panel};

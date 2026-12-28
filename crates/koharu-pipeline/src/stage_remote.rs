@@ -1066,6 +1066,7 @@ mod tests {
 
     // --- transport and wire happy paths ---------------------------------
 
+    use image::GenericImageView as _;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
     /// A one-shot HTTP/1.1 server: answers the first connection with

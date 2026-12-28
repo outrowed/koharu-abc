@@ -389,8 +389,6 @@ pub(crate) async fn load(model: Inpainter, device: &'static Device) -> anyhow::R
 
 #[cfg(test)]
 mod tests {
-    use strum::VariantArray as _;
-
     use super::*;
 
     const REMOTE_NAMES: [(Inpainter, &str); 8] = [
