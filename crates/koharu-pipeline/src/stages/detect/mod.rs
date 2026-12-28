@@ -412,13 +412,10 @@ mod tests {
 
     fn decode_chunked(mut raw: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
-        loop {
-            let Some(line_end) = raw.windows(2).position(|window| window == b"\r\n") else {
-                break;
-            };
+        while let Some(line_end) = raw.windows(2).position(|window| window == b"\r\n") {
             let line = String::from_utf8_lossy(&raw[..line_end]);
-            let size = usize::from_str_radix(line.trim().split(';').next().unwrap_or(""), 16)
-                .unwrap_or(0);
+            let size =
+                usize::from_str_radix(line.trim().split(';').next().unwrap_or(""), 16).unwrap_or(0);
             raw = &raw[line_end + 2..];
             if size == 0 || raw.len() < size {
                 break;
@@ -439,10 +436,7 @@ mod tests {
             let read = stream.read(&mut chunk).await.expect("a request");
             assert!(read > 0, "the request closed before its headers");
             buffer.extend_from_slice(&chunk[..read]);
-            if let Some(at) = buffer
-                .windows(4)
-                .position(|window| window == b"\r\n\r\n")
-            {
+            if let Some(at) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
                 break at;
             }
         };
@@ -481,9 +475,11 @@ mod tests {
         (head, body)
     }
 
+    type RecordedRequests = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+
     struct MockServer {
         base_url: String,
-        requests: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+        requests: RecordedRequests,
         task: tokio::task::JoinHandle<()>,
     }
 
@@ -646,11 +642,23 @@ mod tests {
         let started: Vec<_> = events
             .told()
             .into_iter()
-            .filter(|event| matches!(event, Event::Started { stage: Stage::Detect, .. }))
+            .filter(|event| {
+                matches!(
+                    event,
+                    Event::Started {
+                        stage: Stage::Detect,
+                        ..
+                    }
+                )
+            })
             .collect();
         assert_eq!(started.len(), 1, "the remote stage tells started once");
         match &started[0] {
-            Event::Started { run, page: at, stage } => {
+            Event::Started {
+                run,
+                page: at,
+                stage,
+            } => {
                 assert_eq!(*run, RunId(0));
                 assert_eq!(*at, page);
                 assert_eq!(*stage, Stage::Detect);

@@ -285,11 +285,10 @@ mod tests {
             .created
             .iter()
             .filter_map(|created| match created {
-                Created::Layer { id, label: Some(label) }
-                    if !label.contains('.') =>
-                {
-                    Some(*id)
-                }
+                Created::Layer {
+                    id,
+                    label: Some(label),
+                } if !label.contains('.') => Some(*id),
                 _ => None,
             })
             .collect()
@@ -298,7 +297,10 @@ mod tests {
     #[test]
     fn model_name_is_the_remote_services_id_for_each_recognizer() {
         assert_eq!(model_name(Recognizer::MangaOcrAr), "manga-ocr-ar");
-        assert_eq!(model_name(Recognizer::MangaOcrCptFlex), "manga-ocr-cpt-flex");
+        assert_eq!(
+            model_name(Recognizer::MangaOcrCptFlex),
+            "manga-ocr-cpt-flex"
+        );
         assert_eq!(model_name(Recognizer::BaberuOcr), "baberu-ocr");
         assert_eq!(model_name(Recognizer::HayaiOcr), "hayai-ocr");
         assert_eq!(model_name(Recognizer::PaddleOcrVl), "paddleocr-vl");
@@ -306,12 +308,7 @@ mod tests {
 
     #[test]
     fn blank_replaces_only_the_other_blocks_mask_with_the_median() {
-        let colors = [
-            [10u8, 11, 12],
-            [30, 31, 32],
-            [90, 91, 92],
-            [70, 71, 72],
-        ];
+        let colors = [[10u8, 11, 12], [30, 31, 32], [90, 91, 92], [70, 71, 72]];
         let mut crop = RgbImage::from_fn(4, 1, |x, _| Rgb(colors[x as usize]));
         let rect = Rect {
             x: 10,
@@ -387,8 +384,7 @@ mod tests {
     #[test]
     fn crops_without_a_scan_returns_none() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut session =
-            Session::create(dir.path().join("test.khr"), Meta::default())?;
+        let mut session = Session::create(dir.path().join("test.khr"), Meta::default())?;
         session.apply(Edit {
             label: "test".to_owned(),
             ops: serde_json::from_value(serde_json::json!([
@@ -412,8 +408,7 @@ mod tests {
         RgbImage::from_fn(32, 32, |x, y| Rgb([x as u8, y as u8, 0]))
             .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)?;
         let hash = Hash::of(&png);
-        let mut session =
-            Session::create(dir.path().join("test.khr"), Meta::default())?;
+        let mut session = Session::create(dir.path().join("test.khr"), Meta::default())?;
         let change = session.apply(Edit {
             label: "test".to_owned(),
             ops: serde_json::from_value(serde_json::json!([
@@ -465,8 +460,7 @@ mod tests {
     #[tokio::test]
     async fn write_sets_a_writable_blocks_source_and_ocr_provenance() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut session =
-            Session::create(dir.path().join("test.khr"), Meta::default())?;
+        let mut session = Session::create(dir.path().join("test.khr"), Meta::default())?;
         let change = session.apply(Edit {
             label: "test".to_owned(),
             ops: serde_json::from_value(serde_json::json!([
@@ -484,10 +478,7 @@ mod tests {
         write(
             &member,
             Recognizer::MangaOcrAr,
-            vec![
-                (ids[0], "にゃー".to_owned()),
-                (ids[1], "にゃん".to_owned()),
-            ],
+            vec![(ids[0], "にゃー".to_owned()), (ids[1], "にゃん".to_owned())],
         )
         .await?;
         let session = session.lock();

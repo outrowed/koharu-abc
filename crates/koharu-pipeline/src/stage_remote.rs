@@ -1086,9 +1086,11 @@ mod tests {
                     break;
                 }
                 request.extend_from_slice(&buffer[..read]);
-                if let Some(position) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+                if let Some(position) = request.windows(4).position(|window| window == b"\r\n\r\n")
+                {
                     let header_end = position + 4;
-                    let headers = String::from_utf8_lossy(&request[..header_end]).to_ascii_lowercase();
+                    let headers =
+                        String::from_utf8_lossy(&request[..header_end]).to_ascii_lowercase();
                     let length = headers
                         .lines()
                         .find_map(|line| line.strip_prefix("content-length:"))
@@ -1198,7 +1200,11 @@ mod tests {
                 detections,
             }
         };
-        assert!(wire(Some(0), Some(4), Vec::new()).into_detections(4, 4).is_err());
+        assert!(
+            wire(Some(0), Some(4), Vec::new())
+                .into_detections(4, 4)
+                .is_err()
+        );
         let many = (0..=MAX_DETECTIONS)
             .map(|_| detection_wire(0.5, [0.0, 0.0, 1.0, 1.0], None))
             .collect::<Vec<_>>();
@@ -1329,9 +1335,16 @@ mod tests {
         assert!(!request.contains("name=\"prompt\""));
 
         let (url, server) = serve_once(image_response(&out_png)).await;
-        let drawn = inpaint_remote(&client, &endpoint(&url), "lama", Some("clean"), &image, &mask)
-            .await
-            .unwrap();
+        let drawn = inpaint_remote(
+            &client,
+            &endpoint(&url),
+            "lama",
+            Some("clean"),
+            &image,
+            &mask,
+        )
+        .await
+        .unwrap();
         assert_eq!(drawn.dimensions(), (4, 4));
         let request = String::from_utf8_lossy(&server.await.unwrap()).into_owned();
         assert!(request.contains("name=\"prompt\""));
@@ -1373,7 +1386,10 @@ mod tests {
         let (url, _server) = serve_once(image_response(&body)).await;
         let client = http_client().unwrap();
         let response = client.get(&url).send().await.unwrap();
-        let error = read_bounded(response, 4, "test").await.unwrap_err().to_string();
+        let error = read_bounded(response, 4, "test")
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("limit"), "{error}");
         // The server was one-shot; build a second one for the success case.
         let (url, _server) = serve_once(image_response(&body)).await;
@@ -1383,7 +1399,9 @@ mod tests {
 
     #[tokio::test]
     async fn non_success_image_responses_fail() {
-        let response = b"HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_vec();
+        let response =
+            b"HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                .to_vec();
         let (url, _server) = serve_once(response).await;
         let client = http_client().unwrap();
         let result = client.get(&url).send().await.unwrap();
@@ -1396,5 +1414,4 @@ mod tests {
         let bytes = png_bytes(&wide);
         assert!(decode_image_bounded(&bytes, "test").is_err());
     }
-
 }

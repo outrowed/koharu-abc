@@ -119,7 +119,8 @@ mod tests {
                 serde_json::to_string(&model).expect("an id"),
                 format!("\"{id}\"")
             );
-            let parsed: Recognizer = serde_json::from_value(serde_json::json!(id)).expect("a model");
+            let parsed: Recognizer =
+                serde_json::from_value(serde_json::json!(id)).expect("a model");
             assert_eq!(parsed, model);
             assert_eq!(model.to_string(), name);
         }

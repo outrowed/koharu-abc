@@ -518,8 +518,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn admit_holds_a_local_stage_back_when_no_page_permit_is_free(
-    ) -> anyhow::Result<()> {
+    async fn admit_holds_a_local_stage_back_when_no_page_permit_is_free() -> anyhow::Result<()> {
         let (_dir, session) = session()?;
         let stages = BTreeSet::from([Stage::Recognize]);
         let run = run(RunId(0), session, PipelineConfig::default(), &stages)?;

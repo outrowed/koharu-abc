@@ -370,13 +370,7 @@ mod tests {
     #[tokio::test]
     async fn a_request_that_cannot_plan_is_rejected_before_queuing() {
         let (_dir, session) = project().expect("a project");
-        let page = session
-            .lock()
-            .project()
-            .pages()
-            .next()
-            .expect("a page")
-            .id;
+        let page = session.lock().project().pages().next().expect("a page").id;
         let request = Request {
             target: Target::Area {
                 page,
@@ -402,8 +396,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_blank_page_runs_detection_recognition_and_inpainting_to_done(
-    ) {
+    async fn a_blank_page_runs_detection_recognition_and_inpainting_to_done() {
         let (_dir, session) = project().expect("a project");
         let pipeline = Pipeline::new(PipelineConfig::default());
         let request = Request {
@@ -416,10 +409,7 @@ mod tests {
             .history(run, Duration::from_secs(5))
             .await
             .expect("a history");
-        assert_eq!(
-            history.first(),
-            Some(&Event::Queued { run, steps: 3 })
-        );
+        assert_eq!(history.first(), Some(&Event::Queued { run, steps: 3 }));
         assert_eq!(
             history.last(),
             Some(&Event::Ended {
@@ -434,8 +424,10 @@ mod tests {
                 .count(),
             3
         );
-        assert!(!history
-            .iter()
-            .any(|event| matches!(event, Event::Failed { .. })));
+        assert!(
+            !history
+                .iter()
+                .any(|event| matches!(event, Event::Failed { .. }))
+        );
     }
 }

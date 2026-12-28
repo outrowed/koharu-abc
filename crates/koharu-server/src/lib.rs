@@ -171,12 +171,7 @@ fn prepare(body: &[u8]) -> anyhow::Result<(tempfile::TempDir, Session, koharu_pi
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        collections::BTreeSet,
-        io::Cursor,
-        net::SocketAddr,
-        sync::Arc,
-    };
+    use std::{collections::BTreeSet, io::Cursor, net::SocketAddr, sync::Arc};
 
     use image::{DynamicImage, GrayImage, ImageFormat};
     use koharu_pipeline::{PipelineConfig, Request, Stage, Target};
@@ -284,9 +279,7 @@ mod tests {
         let boundary = "----koharu-test-boundary";
         let mut body = Vec::new();
         body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
-        body.extend_from_slice(
-            b"Content-Disposition: form-data; name=\"image\"\r\n\r\n",
-        );
+        body.extend_from_slice(b"Content-Disposition: form-data; name=\"image\"\r\n\r\n");
         body.extend_from_slice(&bytes);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         let mut request = format!(

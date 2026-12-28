@@ -414,8 +414,8 @@ mod tests {
     }
 
     #[test]
-    fn without_detection_recognition_is_ready_and_translation_follows_it_per_page(
-    ) -> anyhow::Result<()> {
+    fn without_detection_recognition_is_ready_and_translation_follows_it_per_page()
+    -> anyhow::Result<()> {
         let (_dir, session, ..) = project()?;
         let project = session.project();
         let stages = stages(&[Stage::Recognize, Stage::Translate]);

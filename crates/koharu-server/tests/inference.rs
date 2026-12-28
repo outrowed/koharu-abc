@@ -256,14 +256,13 @@ async fn edits_refuses_other_outputs_and_formats() {
     let mask = png(&DynamicImage::ImageLuma8(gray));
 
     for n in ["0", "2"] {
-        let body = multipart(&[
-            ("image", &image),
-            ("mask", &mask),
-            ("n", n.as_bytes()),
-        ]);
+        let body = multipart(&[("image", &image), ("mask", &mask), ("n", n.as_bytes())]);
         let (status, text) = ask(&url, &post("/v1/images/edits", None, &body)).await;
         assert_eq!(status, 400, "{text}");
-        assert!(text.contains("only one output image is supported"), "{text}");
+        assert!(
+            text.contains("only one output image is supported"),
+            "{text}"
+        );
     }
 
     let body = multipart(&[

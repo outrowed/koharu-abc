@@ -336,42 +336,48 @@ mod tests {
         let other = PageId(uuid::Uuid::from_u128(9));
         let mut at = (Some(other), Stage::Detect);
         // Queued is the client's own, told before the request went out.
-        assert!(relay_event(
-            Event::Queued {
-                run: RunId(99),
-                steps: 1,
-            },
-            RunId(2),
-            &events,
-            &mut at,
-        )
-        .is_none());
+        assert!(
+            relay_event(
+                Event::Queued {
+                    run: RunId(99),
+                    steps: 1,
+                },
+                RunId(2),
+                &events,
+                &mut at,
+            )
+            .is_none()
+        );
         assert_eq!(at, (Some(other), Stage::Detect));
         assert!(events.told().is_empty());
 
-        assert!(relay_event(
-            Event::Started {
-                run: RunId(99),
-                page,
-                stage: Stage::Recognize,
-            },
-            RunId(2),
-            &events,
-            &mut at,
-        )
-        .is_none());
+        assert!(
+            relay_event(
+                Event::Started {
+                    run: RunId(99),
+                    page,
+                    stage: Stage::Recognize,
+                },
+                RunId(2),
+                &events,
+                &mut at,
+            )
+            .is_none()
+        );
         assert_eq!(at, (Some(page), Stage::Recognize));
-        assert!(relay_event(
-            Event::Finished {
-                run: RunId(99),
-                page,
-                stage: Stage::Recognize,
-            },
-            RunId(2),
-            &events,
-            &mut at,
-        )
-        .is_none());
+        assert!(
+            relay_event(
+                Event::Finished {
+                    run: RunId(99),
+                    page,
+                    stage: Stage::Recognize,
+                },
+                RunId(2),
+                &events,
+                &mut at,
+            )
+            .is_none()
+        );
         let told = events.told();
         assert_eq!(
             told,

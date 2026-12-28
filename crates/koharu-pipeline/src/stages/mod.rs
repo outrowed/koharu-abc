@@ -452,10 +452,7 @@ mod tests {
         let mut partial = PipelineConfig::default();
         partial.recognizer.remote = Some(remote());
         let stages: Vec<Stage> = chosen(&partial).map(|key| key.stage).collect();
-        assert_eq!(
-            stages,
-            [Stage::Detect, Stage::Inpaint, Stage::Translate]
-        );
+        assert_eq!(stages, [Stage::Detect, Stage::Inpaint, Stage::Translate]);
     }
 
     #[test]

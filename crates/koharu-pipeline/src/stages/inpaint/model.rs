@@ -292,10 +292,7 @@ impl Inpainter {
     pub(super) fn is_generative(self) -> bool {
         matches!(
             self,
-            Self::Flux3Klein
-                | Self::QwenImage
-                | Self::QwenImageUncensored
-                | Self::Ideogram46
+            Self::Flux3Klein | Self::QwenImage | Self::QwenImageUncensored | Self::Ideogram46
         )
     }
 

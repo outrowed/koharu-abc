@@ -25,8 +25,8 @@ pub struct PipelineConfig {
 /// A whole-run remote address as the pipeline can reach it: an http or
 /// https URL with a host.
 fn remote_url(url: &str) -> Result<url::Url, String> {
-    let parsed = url::Url::parse(url)
-        .map_err(|error| format!("remote URL `{url}` isn't a URL: {error}"))?;
+    let parsed =
+        url::Url::parse(url).map_err(|error| format!("remote URL `{url}` isn't a URL: {error}"))?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err(format!("remote URL `{url}` must use http or https"));
     }
@@ -215,7 +215,10 @@ mod tests {
         };
         assert_eq!(with_model(None).effective_model("fallback"), "fallback");
         assert_eq!(with_model(Some("")).effective_model("fallback"), "fallback");
-        assert_eq!(with_model(Some("   ")).effective_model("fallback"), "fallback");
+        assert_eq!(
+            with_model(Some("   ")).effective_model("fallback"),
+            "fallback"
+        );
         assert_eq!(
             with_model(Some(" custom ")).effective_model("fallback"),
             "custom"
@@ -279,9 +282,11 @@ mod tests {
         koharu_config::secrets::from_environment();
 
         let directory = tempfile::tempdir().expect("a folder");
-        let mut session =
-            Session::create(directory.path().join("test.khr"), koharu_scene::Meta::default())
-                .expect("a project");
+        let mut session = Session::create(
+            directory.path().join("test.khr"),
+            koharu_scene::Meta::default(),
+        )
+        .expect("a project");
         session
             .apply(Edit {
                 label: "test".to_owned(),
