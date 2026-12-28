@@ -783,7 +783,7 @@ mod tests {
 
     #[test]
     fn a_mask_of_the_wrong_size_is_refused() {
-        let mut gray = GrayImage::new(3, 1);
+        let gray = GrayImage::new(3, 1);
         let mut bytes = Vec::new();
         DynamicImage::ImageLuma8(gray)
             .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
