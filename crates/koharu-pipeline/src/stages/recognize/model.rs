@@ -111,7 +111,7 @@ mod tests {
             ),
             (Recognizer::BaberuOcr, "baberu-ocr", "Baberu OCR"),
             (Recognizer::HayaiOcr, "hayai-ocr", "Hayai OCR"),
-            (Recognizer::PaddleOcrVl, "paddleocr-vl", "PaddleOCR-VL"),
+            (Recognizer::PaddleOcrVl, "paddle-ocr-vl", "PaddleOCR-VL"),
         ];
         assert_eq!(Recognizer::VARIANTS.len(), expected.len());
         for (model, id, name) in expected {

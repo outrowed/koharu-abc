@@ -471,8 +471,8 @@ mod tests {
             label: "test".to_owned(),
             ops: serde_json::from_value(serde_json::json!([
                 {"op": "add_page", "id": "$p", "index": 0, "size": {"width": 100, "height": 100}},
-                {"op": "add_layer", "id": "$open", "page": "$p", "index": 0, "layer": {"kind": "block"}},
-                {"op": "add_layer", "id": "$locked", "page": "$p", "index": 1, "layer": {"kind": "block"}},
+                {"op": "add_layer", "id": "$open", "page": "$p", "index": 0, "layer": {"kind": "block", "source": {}}},
+                {"op": "add_layer", "id": "$locked", "page": "$p", "index": 1, "layer": {"kind": "block", "source": {}}},
                 {"op": "update_layer", "layer": "$locked", "patch": {"locked": true}},
             ]))?,
         })?;
