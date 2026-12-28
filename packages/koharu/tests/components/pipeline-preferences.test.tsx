@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { PipelinePreferences } from '@/components/preferences/PipelinePreferences'
 import { queryClient } from '@/lib/queries'
-import { commands, type Model, type PipelineConfig } from '@koharu/ipc/protocol'
+import { type Model, type PipelineConfig } from '@koharu/ipc/protocol'
 
 // The remote section asks the host whether a server token is stored; never
 // reach the Tauri bridge from a test (mirrors editor-components.test.tsx).

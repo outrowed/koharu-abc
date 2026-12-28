@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render as testingRender, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThemeProvider } from 'next-themes'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -41,10 +42,13 @@ function mockSettingsCommands() {
   vi.spyOn(commands, 'hasServerToken').mockResolvedValue(false)
 }
 
-let i18nInstance: ReturnType<typeof useTranslation>['i18n']
+const i18nCapture: { instance?: ReturnType<typeof useTranslation>['i18n'] } = {}
 
 function CaptureI18n() {
-  i18nInstance = useTranslation().i18n
+  const { i18n } = useTranslation()
+  useEffect(() => {
+    i18nCapture.instance = i18n
+  }, [i18n])
   return null
 }
 
@@ -133,8 +137,8 @@ describe('settings tabs', () => {
     expect(document.documentElement.dataset.motion).toBe('still')
 
     const changeLanguage = vi
-      .spyOn(i18nInstance, 'changeLanguage')
-      .mockResolvedValue(i18nInstance as never)
+      .spyOn(i18nCapture.instance!, 'changeLanguage')
+      .mockResolvedValue(i18nCapture.instance as never)
     await user.click(screen.getByRole('combobox', { name: 'Language' }))
     await user.click(await screen.findByRole('option', { name: '日本語' }))
     expect(changeLanguage).toHaveBeenCalledWith('ja-JP')
