@@ -149,10 +149,7 @@ pub fn http_client() -> anyhow::Result<Client> {
     Client::builder()
         .connect_timeout(Duration::from_secs(20))
         .redirect(Policy::custom(|attempt| {
-            let downgraded = attempt.previous().last().is_some_and(|previous| {
-                previous.scheme() == "https" && attempt.url().scheme() == "http"
-            });
-            if downgraded {
+            if is_downgrade(attempt.previous().last(), attempt.url()) {
                 attempt.error("refusing https to http redirect downgrade")
             } else {
                 Policy::default().redirect(attempt)
@@ -160,6 +157,10 @@ pub fn http_client() -> anyhow::Result<Client> {
         }))
         .build()
         .context("failed to build the remote stage client")
+}
+
+fn is_downgrade(previous: Option<&Url>, next: &Url) -> bool {
+    previous.is_some_and(|previous| previous.scheme() == "https" && next.scheme() == "http")
 }
 
 /// A stage's stored token, when the endpoint asks for one.
@@ -211,6 +212,10 @@ async fn image_from_response(response: Response, label: &str) -> anyhow::Result<
     ensure!(status.is_success(), "{label} request failed: {status}");
     let bytes = read_bounded(response, MAX_IMAGE_BYTES, label).await?;
     decode_image_bounded(&bytes, label)
+}
+
+fn same_origin(left: &Url, right: &Url) -> bool {
+    left.origin() == right.origin()
 }
 
 fn truncate_error(text: &str) -> String {
@@ -717,7 +722,7 @@ async fn inpaint_remote(
             matches!(parsed_url.scheme(), "http" | "https"),
             "refusing to fetch remote inpainted image from non-HTTP URL `{image_url}`"
         );
-        let same_origin = base_url.origin() == parsed_url.origin();
+        let same_origin = same_origin(&base_url, &parsed_url);
         let mut fetch = client.get(parsed_url.clone()).timeout(INPAINT_TIMEOUT);
         if same_origin && let Some(token) = token(INPAINTING_SECRET).await? {
             fetch = fetch.bearer_auth(token.expose_secret());
@@ -1058,4 +1063,337 @@ mod tests {
         assert_eq!(decode_base64("data:image/png;base64,aGk=").unwrap(), b"hi");
         assert!(decode_base64("!!!").is_err());
     }
+
+    // --- transport and wire happy paths ---------------------------------
+
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    /// A one-shot HTTP/1.1 server: answers the first connection with
+    /// `response` and returns the raw request it read.
+    async fn serve_once(response: Vec<u8>) -> (String, tokio::task::JoinHandle<Vec<u8>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let address = listener.local_addr().expect("address");
+        let handle = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 8192];
+            loop {
+                let read = stream.read(&mut buffer).await.expect("read");
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..read]);
+                if let Some(position) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+                    let header_end = position + 4;
+                    let headers = String::from_utf8_lossy(&request[..header_end]).to_ascii_lowercase();
+                    let length = headers
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .and_then(|value| value.trim().parse::<usize>().ok())
+                        .unwrap_or(0);
+                    if request.len() >= header_end + length {
+                        break;
+                    }
+                }
+            }
+            stream.write_all(&response).await.expect("write");
+            stream.flush().await.expect("flush");
+            request
+        });
+        (format!("http://{address}"), handle)
+    }
+
+    fn json_response(body: &str) -> Vec<u8> {
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    }
+
+    fn image_response(body: &[u8]) -> Vec<u8> {
+        let mut response = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: image/png\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        response.extend_from_slice(body);
+        response
+    }
+
+    fn rgb_image(width: u32, height: u32) -> DynamicImage {
+        DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            width,
+            height,
+            image::Rgb([200, 200, 200]),
+        ))
+    }
+
+    fn png_bytes(image: &DynamicImage) -> Vec<u8> {
+        encode_rgb_png(image).expect("png")
+    }
+
+    #[test]
+    fn downgrade_and_origin_helpers_cover_their_boundaries() {
+        let https = Url::parse("https://gpu.example/v1").unwrap();
+        let http = Url::parse("http://gpu.example/v1").unwrap();
+        let port = Url::parse("https://gpu.example:444/v1").unwrap();
+        assert!(is_downgrade(Some(&https), &http));
+        assert!(!is_downgrade(None, &http));
+        assert!(!is_downgrade(Some(&http), &https));
+        assert!(!is_downgrade(Some(&https), &https));
+        assert!(same_origin(&https, &https));
+        assert!(!same_origin(&https, &port));
+        assert!(!same_origin(&https, &http));
+    }
+
+    #[test]
+    fn effective_model_falls_back_only_when_blank() {
+        let mut config = endpoint("http://gpu.example");
+        assert_eq!(config.effective_model("fallback"), "fallback");
+        config.model = Some("   ".to_owned());
+        assert_eq!(config.effective_model("fallback"), "fallback");
+        config.model = Some(" custom ".to_owned());
+        assert_eq!(config.effective_model("fallback"), "custom");
+    }
+
+    #[test]
+    fn detections_accept_wire_masks_and_default_missing_dimensions() {
+        let b64 = |bytes: &[u8]| STANDARD.encode(bytes);
+        let mask_png = png_bytes(&DynamicImage::ImageLuma8({
+            let mut mask = GrayImage::new(2, 2);
+            mask.put_pixel(0, 0, image::Luma([255]));
+            mask
+        }));
+        let wire: WireDetectionsResponse = serde_json::from_value(serde_json::json!({
+            "detections": [
+                {
+                    "label": "text", "score": 0.9, "bbox": [0.0, 0.0, 2.0, 2.0], "area": 1,
+                    "mask": {"x": 0, "y": 0, "width": 2, "height": 2,
+                             "pixels_b64": b64(&[255, 0, 0, 0])}
+                },
+                {
+                    "label": "bubble", "score": 0.5, "bbox": [0.0, 0.0, 2.0, 2.0],
+                    "mask": {"x": 0, "y": 0, "width": 2, "height": 2, "png_b64": b64(&mask_png)}
+                }
+            ]
+        }))
+        .unwrap();
+        let detections = wire.into_detections(8, 8).unwrap();
+        assert_eq!(detections.len(), 2);
+        assert_eq!(detections[0].mask.pixels, vec![255, 0, 0, 0]);
+        assert_eq!(detections[1].mask.pixels[0], 255);
+        assert_eq!(detections[1].mask.pixels.len(), 4);
+    }
+
+    #[test]
+    fn detections_reject_too_many_zero_sized_and_non_finite() {
+        let wire = |width: Option<u32>, height: Option<u32>, detections: Vec<WireDetectionJson>| {
+            WireDetectionsResponse {
+                image_width: width,
+                image_height: height,
+                detections,
+            }
+        };
+        assert!(wire(Some(0), Some(4), Vec::new()).into_detections(4, 4).is_err());
+        let many = (0..=MAX_DETECTIONS)
+            .map(|_| detection_wire(0.5, [0.0, 0.0, 1.0, 1.0], None))
+            .collect::<Vec<_>>();
+        let error = wire(Some(4), Some(4), many)
+            .into_detections(4, 4)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("over the"), "{error}");
+        let mut nan = detection_wire(0.5, [0.0, 0.0, 1.0, 1.0], None);
+        nan.score = f32::NAN;
+        let error = wire(Some(4), Some(4), vec![nan])
+            .into_detections(4, 4)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("confidence"), "{error}");
+    }
+
+    #[test]
+    fn png_mask_must_match_its_declared_dimensions() {
+        let mask_png = png_bytes(&DynamicImage::ImageLuma8(GrayImage::new(2, 2)));
+        let wire: WireMask = serde_json::from_value(serde_json::json!({
+            "width": 3, "height": 2, "png_b64": STANDARD.encode(mask_png)
+        }))
+        .unwrap();
+        assert!(wire.into_mask().is_err());
+    }
+
+    #[test]
+    fn ocr_response_accepts_texts_and_rejects_wrong_counts() {
+        let ids = vec!["a".to_owned(), "b".to_owned()];
+        let texts: WireOcrResponse =
+            serde_json::from_value(serde_json::json!({"texts": ["x", "y"]})).unwrap();
+        assert_eq!(texts.resolve(&ids).unwrap(), vec!["x", "y"]);
+        let short: WireOcrResponse =
+            serde_json::from_value(serde_json::json!({"texts": ["x"]})).unwrap();
+        assert!(short.resolve(&ids).is_err());
+        let none: WireOcrResponse = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert!(none.resolve(&ids).is_err());
+    }
+
+    #[tokio::test]
+    async fn ocr_returns_early_for_no_regions() {
+        let client = http_client().unwrap();
+        let texts = ocr_remote(&client, &endpoint("not a url"), "m", &[])
+            .await
+            .unwrap();
+        assert!(texts.is_empty());
+    }
+
+    #[tokio::test]
+    async fn detect_reads_a_wire_answer_and_sends_the_stage_fields() {
+        let mask = STANDARD.encode([255u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let body = serde_json::json!({
+            "image_width": 4,
+            "image_height": 4,
+            "detections": [{
+                "label": "text", "score": 0.9, "bbox": [0.0, 0.0, 4.0, 4.0], "area": 1,
+                "mask": {"x": 0, "y": 0, "width": 4, "height": 4, "pixels_b64": mask}
+            }]
+        })
+        .to_string();
+        let (url, server) = serve_once(json_response(&body)).await;
+        let image = rgb_image(4, 4);
+        let client = http_client().unwrap();
+        let detected = detect_remote(
+            &client,
+            &endpoint(&url),
+            &image,
+            "koharu-layout-highres",
+            Some(0.3),
+            false,
+            None,
+        )
+        .await
+        .unwrap();
+        let layout = detected.layout(&image.to_rgb8());
+        assert_eq!(layout.lettering.len(), 1);
+        let request = String::from_utf8_lossy(&server.await.unwrap()).into_owned();
+        assert!(request.contains("name=\"model\""));
+        assert!(request.contains("koharu-layout-highres"));
+        assert!(request.contains("text_threshold"));
+        assert!(request.contains("onomatopoeia_threshold"));
+        // onomatopoeia=false sends threshold 1.0
+        assert!(request.contains("\r\n\r\n1\r\n"));
+    }
+
+    #[tokio::test]
+    async fn ocr_reads_results_by_id() {
+        let body = serde_json::json!({
+            "results": [{"id": "0", "text": "hello"}]
+        })
+        .to_string();
+        let (url, server) = serve_once(json_response(&body)).await;
+        let client = http_client().unwrap();
+        let regions = vec![OcrRegion {
+            id: "0".to_owned(),
+            image: rgb_image(4, 4),
+        }];
+        let texts = ocr_remote(&client, &endpoint(&url), "hayai-ocr", &regions)
+            .await
+            .unwrap();
+        assert_eq!(texts, vec!["hello"]);
+        let request = String::from_utf8_lossy(&server.await.unwrap()).into_owned();
+        assert!(request.contains("hayai-ocr"));
+        assert!(request.contains("ids"));
+        assert!(request.contains("crop_0.png"));
+    }
+
+    #[tokio::test]
+    async fn inpaint_reads_json_and_direct_image_answers() {
+        let image = rgb_image(4, 4);
+        let mut mask = GrayImage::new(4, 4);
+        mask.put_pixel(0, 0, image::Luma([255]));
+        let out_png = png_bytes(&image);
+        let body = serde_json::json!({
+            "data": [{"b64_json": STANDARD.encode(&out_png)}]
+        })
+        .to_string();
+        let (url, server) = serve_once(json_response(&body)).await;
+        let client = http_client().unwrap();
+        let drawn = inpaint_remote(&client, &endpoint(&url), "lama", None, &image, &mask)
+            .await
+            .unwrap();
+        assert_eq!(drawn.dimensions(), (4, 4));
+        let request = String::from_utf8_lossy(&server.await.unwrap()).into_owned();
+        assert!(request.contains("name=\"mask\""));
+        assert!(request.contains("4x4"));
+        assert!(!request.contains("name=\"prompt\""));
+
+        let (url, server) = serve_once(image_response(&out_png)).await;
+        let drawn = inpaint_remote(&client, &endpoint(&url), "lama", Some("clean"), &image, &mask)
+            .await
+            .unwrap();
+        assert_eq!(drawn.dimensions(), (4, 4));
+        let request = String::from_utf8_lossy(&server.await.unwrap()).into_owned();
+        assert!(request.contains("name=\"prompt\""));
+    }
+
+    #[tokio::test]
+    async fn inpaint_fetches_a_same_wire_image_url_and_refuses_non_http() {
+        let image = rgb_image(4, 4);
+        let mut mask = GrayImage::new(4, 4);
+        mask.put_pixel(0, 0, image::Luma([255]));
+        let out_png = png_bytes(&image);
+        let (image_url, image_server) = serve_once(image_response(&out_png)).await;
+        let body = serde_json::json!({
+            "data": [{"url": format!("{image_url}/image.png")}]
+        })
+        .to_string();
+        let (url, server) = serve_once(json_response(&body)).await;
+        let client = http_client().unwrap();
+        let drawn = inpaint_remote(&client, &endpoint(&url), "lama", None, &image, &mask)
+            .await
+            .unwrap();
+        assert_eq!(drawn.dimensions(), (4, 4));
+        let image_request = String::from_utf8_lossy(&image_server.await.unwrap()).into_owned();
+        assert!(image_request.starts_with("GET "));
+        let _ = server.await.unwrap();
+
+        let body = serde_json::json!({"data": [{"url": "file:///etc/passwd"}]}).to_string();
+        let (url, _server) = serve_once(json_response(&body)).await;
+        let error = inpaint_remote(&client, &endpoint(&url), "lama", None, &image, &mask)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("non-HTTP"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn bounded_reads_reject_oversized_bodies() {
+        let body = b"0123456789".to_vec();
+        let (url, _server) = serve_once(image_response(&body)).await;
+        let client = http_client().unwrap();
+        let response = client.get(&url).send().await.unwrap();
+        let error = read_bounded(response, 4, "test").await.unwrap_err().to_string();
+        assert!(error.contains("limit"), "{error}");
+        // The server was one-shot; build a second one for the success case.
+        let (url, _server) = serve_once(image_response(&body)).await;
+        let response = client.get(&url).send().await.unwrap();
+        assert_eq!(read_bounded(response, 10, "test").await.unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn non_success_image_responses_fail() {
+        let response = b"HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_vec();
+        let (url, _server) = serve_once(response).await;
+        let client = http_client().unwrap();
+        let result = client.get(&url).send().await.unwrap();
+        assert!(image_from_response(result, "test").await.is_err());
+    }
+
+    #[test]
+    fn bounded_image_decode_rejects_an_oversized_width() {
+        let wide = DynamicImage::ImageLuma8(GrayImage::new(8200, 1));
+        let bytes = png_bytes(&wide);
+        assert!(decode_image_bounded(&bytes, "test").is_err());
+    }
+
 }
