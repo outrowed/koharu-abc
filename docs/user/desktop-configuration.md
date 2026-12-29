@@ -1,6 +1,6 @@
 # Desktop configuration
 
-This page covers the Koharu ABC desktop app: the Settings screens that choose where a stage runs, the `config.toml` sections behind them, and where secrets live. For upstream settings (appearance, canvas, keyboard, hardware, translation providers), see the existing [Settings reference](../packages/docs/reference/settings.mdx).
+This page covers the Koharu ABC desktop app: the Settings screens that choose where a stage runs, the `config.toml` sections behind them, and where secrets live. For upstream settings (appearance, canvas, keyboard, hardware, translation providers), see the existing [Settings reference](../../packages/docs/reference/settings.mdx).
 
 ## Settings → Pipeline
 
@@ -78,7 +78,7 @@ target = "en"
 vision = false
 instructions = ""
 
-# Optional per-stage endpoints
+# Optional per-stage endpoints (alternative to the whole-run server below)
 [pipeline.detector.remote]
 base_url = "http://gpu.example:47823/v1"
 model = "Koharu Layout HighRes"
@@ -101,7 +101,7 @@ Validation rules:
 - Whole-run `url` must be http or https with a host.
 - Detection thresholds must be between 0 and 1.
 
-The full field-by-field schema for the upstream sections is in the [Settings reference](../packages/docs/reference/settings.mdx#configuration-file); the `remote` fields above are the fork's addition.
+The full field-by-field schema for the upstream sections is in the [Settings reference](../../packages/docs/reference/settings.mdx#configuration-file); the `remote` fields above are the fork's addition.
 
 ## Secrets
 
@@ -134,7 +134,3 @@ The per-stage tokens have no UI yet. If your processing server requires a bearer
 | Translator vision | translate | Shows the page image to the model. |
 | Translator reasoning | translate | How much the model reasons. |
 | Translator instructions | translate | Extra instructions appended to the system prompt. |
-
-## Where settings are applied
-
-Saving preferences writes `config.toml` and pushes the `[pipeline]` section into the running `Pipeline` with `set_config`. A run uses a request's own config when it brings one; otherwise it uses the live pipeline config. Changing a remote field affects the next run, not one already in flight.

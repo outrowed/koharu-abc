@@ -103,6 +103,13 @@ These are the properties the code is written to preserve. A change that breaks o
 6. **Fail closed.** Unknown model names, malformed masks, out-of-range thresholds, and wrong-dimension images are rejected with a stated reason, not coerced.
 7. **Secrets are never in TOML.** The desktop encrypts them with an age key held by the OS credential store; the server reads `KOHARU_SECRET_<NAME>` from the environment.
 
+## Extension points
+
+- **Add or change a stage's execution behavior** in `koharu-pipeline`: keep local and remote implementations converging on the same stage result and scene writeback path.
+- **Add a compatible per-stage service** by implementing the documented `/v1/detect`, `/v1/ocr`, and `/v1/images/edits` shapes. Keep model resolution, validation, and response semantics explicit; a server may expose only the stages it supports.
+- **Add another client or transport** by preserving the whole-run snapshot/replay contract: it must return recorded edits with their ids before the corresponding events, and fail clearly when edits cannot replay.
+- **Expose additional server functionality** in `koharu-server` only with an explicit route, auth behavior, request/response contract, and GPU-lane policy. The lane is shared; parallel model execution is not an implicit extension.
+
 ## Boundaries and trade-offs
 
 - **The server is a pipeline, not an application.** It has no project database, no UI, and no user accounts. A run's temporary project lives in a `tempfile` directory for the length of the stream.
@@ -111,8 +118,7 @@ These are the properties the code is written to preserve. A change that breaks o
 - **Server config is mostly defaults.** The server starts from `PipelineConfig::default()`; whole-run requests carry the client's settings. `[providers.*]` in its `~/.koharu/config.toml` still applies for hosted translation, since provider lookup reads that file.
 - **Transport security is out of scope.** The server speaks plain HTTP. TLS and access control belong to a reverse proxy in front of it.
 
-## Current gaps
+## Scope and limitations
 
-- The per-stage bearer tokens have no Settings field yet; only the whole-run **Server token** is exposed. Until that is added, per-stage remote against a token-protected server returns 401 unless the secret is set another way.
+- The per-stage bearer tokens have no Settings field yet; only whole-run has a token field. Until that is added, per-stage remote against a token-protected server returns 401 unless the secrets are set another way.
 - There is no `/v1/translate` endpoint; translation is not a per-stage remote stage.
-- The in-repo source comment naming `specs/remote-service-openapi.json` points at a file that does not exist in this tree; the effective contract is `stage_remote.rs`.

@@ -1,23 +1,25 @@
 # Koharu ABC documentation
 
-Koharu ABC is a fork of [chynggi/koharu-ft](https://github.com/chynggi/koharu-ft), which is itself a fork of [koharu-rs/koharu](https://github.com/koharu-rs/koharu). It keeps Koharu's local-first manga translation editor and adds **server execution**: vision stages can run on a GPU machine while editing stays in the desktop app.
+Koharu ABC is a manga translation desktop app with optional GPU-server execution. Choose the path that matches what you're doing:
 
-This directory covers what Koharu ABC adds or changes. For the base editor and the koharu-ft features, use the existing documentation:
+## Using Koharu ABC
 
-- [packages/docs](../packages/docs/index.mdx) is the upstream Mintlify site: installation, models, how it works, guides, and reference. Start there for how Koharu behaves as a translator.
-- [README.md](../README.md) has the fork's overview, including the "Where inference runs" summary.
-- `crates/*/README.md` are the crate design notes, such as [koharu-server](../crates/koharu-server/README.md) and [koharu-pipeline](../crates/koharu-pipeline/README.md).
+Start here if you want to install, configure, or use the app.
 
-## Documents
+- [Desktop configuration](user/desktop-configuration.md) - what the Pipeline settings control and where configuration and secrets are stored.
+- [Set up a server and connect the desktop](user/server-client-setup.md) - a step-by-step whole-run or per-stage remote setup.
+- [koharu-ft features](user/koharu-ft.md) - features inherited from the koharu-ft fork.
 
-| Document | What it answers |
-| --- | --- |
-| [Architecture](architecture.md) | The server-client design: components, the two remote modes, the wire contracts, and the invariants each side depends on. |
-| [Remote execution reference](remote-execution.md) | Every route, field, model name, limit, error, and config key, for a client or an inference server to implement against. |
-| [Desktop configuration](desktop-configuration.md) | The Settings screens, the `config.toml` sections, secret names, and what each model choice means. |
-| [Server-client setup](server-client-setup.md) | A step-by-step tutorial: build and run `koharu-server` on a GPU host, then point the desktop app at it. |
-| [koharu-ft notes](koharu-ft.md) | The features koharu-ft added on top of upstream, which this fork inherits, with pointers to where each lives. |
+For base Koharu features, model explanations, translation, canvas, import/export, and troubleshooting, use the [upstream user documentation](../packages/docs/index.mdx). The [README](../README.md) is the short project overview and quick start.
 
-## Provenance in one paragraph
+## Developing Koharu ABC
 
-koharu-abc inherits the whole editor, the model set, the rendering stack, and the translation providers from koharu-rs/koharu. The processing server (`koharu-server`) and its whole-run wire (`POST /v1/runs`) come from koharu-ft. koharu-abc adds per-stage remote inference (`POST /v1/detect`, `/v1/ocr`, `/v1/images/edits`, `GET /v1/models`), the `remote` fields on each stage's config, the "Run remotely" switches in Settings, and the test suites around them.
+Start here if you're changing the code, implementing a compatible server, or debugging the protocol.
+
+- [Architecture](dev/architecture.md) - component responsibilities, server-client data flows, and invariants.
+- [Remote execution reference](dev/remote-execution.md) - HTTP routes, payloads, model names, limits, errors, and config fields.
+- Crate-level design notes: [koharu-server](../crates/koharu-server/README.md) and [koharu-pipeline](../crates/koharu-pipeline/README.md).
+
+## Project lineage
+
+Koharu ABC is a fork of [chynggi/koharu-ft](https://github.com/chynggi/koharu-ft), which is itself a fork of [koharu-rs/koharu](https://github.com/koharu-rs/koharu). The upstream docs describe base Koharu; this directory explains ABC's server-client additions and the inherited koharu-ft features.

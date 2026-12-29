@@ -1,6 +1,6 @@
 # Remote execution reference
 
-This is the wire contract of `koharu-server`, and the desktop-side settings that drive it. It is written for someone implementing a client or a compatible server, and for anyone debugging a run.
+This is the wire contract of `koharu-server` and the desktop-side settings that drive it. It is written for someone implementing a client or a compatible server, and for anyone debugging a run. User-facing setup and settings guidance lives in [Server-client setup](../user/server-client-setup.md) and [Desktop configuration](../user/desktop-configuration.md).
 
 Source of truth:
 

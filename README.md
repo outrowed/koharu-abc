@@ -7,7 +7,11 @@
   ·
   <a href="packages/docs/installation.mdx">Getting Started</a>
   ·
-  <a href="packages/docs/">Documentation</a>
+  <a href="docs/index.md">Documentation</a>
+  ·
+  <a href="docs/user/desktop-configuration.md">User docs</a>
+  ·
+  <a href="docs/dev/architecture.md">Developer docs</a>
 </p>
 
 Koharu ABC is a fork of [chynggi/koharu-ft](https://github.com/chynggi/koharu-ft), itself built on [koharu-rs/koharu](https://github.com/koharu-rs/koharu). It keeps Koharu's local-first editor — detection, OCR, translation, and inpainting over your pages, entirely on your machine by default — and adds server execution: point any vision stage at a processing server that has the GPU, and keep editing locally.
@@ -43,9 +47,9 @@ The processing server (`koharu-server`) serves both remote modes on one port:
 - Whole runs: `POST /v1/runs`, `GET /v1/health`
 - Per-stage inference: `POST /v1/detect`, `POST /v1/ocr`, `POST /v1/images/edits`, `GET /v1/models`
 
-Per-stage inpainting uses the OpenAI-compatible `/v1/images/edits` shape for generative and promptless models alike (promptless models such as LaMa are sent without a prompt). Any server implementing those three endpoints with contract-valid responses works — detection masks are required, and OCR answers must match the requested crop ids exactly.
+Per-stage inpainting uses the OpenAI-compatible `/v1/images/edits` shape for generative and promptless models alike (promptless models such as LaMa are sent without a prompt). Any server implementing those three endpoints with contract-valid responses works — detection masks are required, and OCR answers must match the requested crop ids exactly. See [Remote execution reference](docs/dev/remote-execution.md) for the full contract.
 
-When a stage is remote, no local model is loaded for it. Mixed setups (one stage remote, the rest local) work in a single run. Per-stage API keys are resolved from the OS credential store (`pipeline-detection`, `pipeline-ocr`, `pipeline-inpainting`), or from the environment on a server: `KOHARU_SECRET_PIPELINE_DETECTION`, `KOHARU_SECRET_PIPELINE_OCR`, `KOHARU_SECRET_PIPELINE_INPAINTING`.
+When a stage is remote, no local model is loaded for it. Mixed setups (one stage remote, the rest local) work in a single run. Per-stage API keys are resolved from the OS credential store (`pipeline-detection`, `pipeline-ocr`, `pipeline-inpainting`), or from the environment on a server: `KOHARU_SECRET_PIPELINE_DETECTION`, `KOHARU_SECRET_PIPELINE_OCR`, `KOHARU_SECRET_PIPELINE_INPAINTING`. The desktop Settings UI does not yet have fields for per-stage tokens; use whole-run remote with a token-protected `koharu-server` unless those secrets have been provisioned separately.
 
 ## Quick start
 
@@ -57,25 +61,12 @@ Create a project from images, an archive, or a PDF, then run the pipeline from t
 
 ### Processing server (GPU host)
 
-Run the server on a machine with a GPU. It downloads its runtime packages (CUDA, libtorch, llama.cpp, stable-diffusion.cpp) into its store on first use, so keep that store on a persistent volume.
+The processing server is optional. Run it on a GPU host when you want whole-run or per-stage remote execution; first use downloads runtimes and model weights, so configure persistent storage. A non-loopback bind requires `KOHARU_SERVER_TOKEN`. See the [server-client setup tutorial](docs/user/server-client-setup.md) for Docker and source setup, desktop connection, and security notes.
 
-With Docker (NVIDIA GPU):
-
-```bash
-docker build -t koharu-server .
-docker run --gpus all -p 47823:47823 \
-  -e KOHARU_SERVER_TOKEN=choose-a-token \
-  -v koharu-store:/root/.local/share \
-  koharu-server
-```
-
-Without Docker, from a source checkout:
-
-```bash
-cargo run --release -p koharu-server -- --bind 0.0.0.0:47823
-```
-
-Set `KOHARU_SERVER_TOKEN` to require `Authorization: Bearer <token>` on every route; binding beyond loopback without a token is refused. Then in the desktop app, Settings → Pipeline → **Processing server** for whole runs, or toggle one stage to **Run remotely** and enter the server address (the root, its `/v1`, or a full endpoint path all work) for per-stage execution.
+## Documentation
+- [User documentation](docs/index.md#using-koharu-abc): desktop configuration, server-client setup, and inherited koharu-ft features.
+- [Developer documentation](docs/index.md#developing-koharu-abc): server-client architecture and the remote execution wire contract.
+- [Base Koharu documentation](packages/docs/index.mdx): installation, models, guides, and reference for the upstream editor.
 
 ## Hardware acceleration
 

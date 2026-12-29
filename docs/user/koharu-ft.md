@@ -1,6 +1,6 @@
 # koharu-ft notes
 
-koharu-ft is a fork of koharu-rs/koharu. koharu-abc inherits what it added. This page lists behaviour that is specific to koharu-ft so it is not mistaken for upstream, and so the koharu docs in [packages/docs](../packages/docs/index.mdx) are not read as the whole story.
+koharu-ft is a fork of koharu-rs/koharu. koharu-abc inherits what it added. This page lists behaviour that is specific to koharu-ft so it is not mistaken for upstream, and so the koharu docs in [packages/docs](../../packages/docs/index.mdx) are not read as the whole story.
 
 Upstream's documentation describes the base editor. Where a feature below is missing from it, this page is the reference; where upstream still fits, prefer the upstream page.
 
@@ -9,7 +9,7 @@ Upstream's documentation describes the base editor. Where a feature below is mis
 - **Color themes**: a palette picker with `koharu`, `aniswipe`, `ocean`, and `matcha`, saved in local storage.
 - **Interface animations**: a toggle; when off, transitions snap instead of animating.
 - **Hardware panel**: a Settings tab showing the runtime's device and acceleration state.
-- **Settings → Renderer**: per-script default styles (font, weight, italic) for new projects; see the upstream [Settings](../packages/docs/reference/settings.mdx) page.
+- **Settings → Renderer**: per-script default styles (font, weight, italic) for new projects; see the upstream [Settings](../../packages/docs/reference/settings.mdx) page.
 
 ## Editor
 
@@ -35,12 +35,8 @@ Upstream's documentation describes the base editor. Where a feature below is mis
 
 ## Server side
 
-The processing server (`koharu-server`) and its whole-run wire are a koharu-ft addition; koharu-abc extends them with per-stage inference. See [Architecture](architecture.md) for how the two fit together.
+The processing server (`koharu-server`) and its whole-run wire are a koharu-ft addition; koharu-abc extends them with per-stage inference. See [Architecture](../dev/architecture.md) for how the two fit together.
 
 ## Models
 
-The inpainting model set in this tree includes PowerPaint, MI-GAN, the Manga inpainter, and FLUX.3 Klein, on top of LaMa. The accepted names and aliases are in the [model catalog](remote-execution.md#model-names).
-
-## Build and CI differences
-
-- The fork's workflows are lint and test only; release and PR automation are upstream's.
+The inpainting model set in this tree includes PowerPaint, MI-GAN, the Manga inpainter, and FLUX.3 Klein, on top of LaMa. The accepted names and aliases are in the [model catalog](../dev/remote-execution.md#model-names).
