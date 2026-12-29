@@ -56,52 +56,7 @@ Leave the address empty to run locally again.
 
 ## config.toml
 
-The desktop's settings live in `~/.koharu/config.toml`, a table per component. The app writes only keys you change; omitted keys use defaults. A key whose value cannot be read is dropped and that field falls back to its default, so a typo fails quietly; re-check the value if a setting does not seem to take.
-
-```toml
-[pipeline.detector]
-model = "koharu-layout-highres"
-onomatopoeia = false
-style = false
-
-[pipeline.recognizer]
-model = "hayai-ocr"
-
-[pipeline.inpainter]
-model = "lama"
-fill = "flux3-klein"
-prompt = "Remove all the text, including dialogue, sound effects, and handwritten notes.\nLeave speech bubbles empty and keep everything else exactly the same."
-
-[pipeline.translator]
-model = "koharu/index-translate-9b"
-target = "en"
-vision = false
-instructions = ""
-
-# Optional per-stage endpoints (alternative to the whole-run server below)
-[pipeline.detector.remote]
-base_url = "http://gpu.example:47823/v1"
-model = "Koharu Layout HighRes"
-
-[pipeline.recognizer.remote]
-base_url = "http://gpu.example:47823/v1"
-
-[pipeline.inpainter.remote]
-base_url = "http://gpu.example:47823/v1"
-
-# Optional whole-run processing server. When set it takes precedence over the
-# per-stage endpoints above; the server runs each stage itself.
-[pipeline.remote]
-url = "http://gpu.example:47823"
-```
-
-Validation rules:
-
-- Per-stage `base_url` must be http or https, with no embedded credentials, query, or fragment.
-- Whole-run `url` must be http or https with a host.
-- Detection thresholds must be between 0 and 1.
-
-The full field-by-field schema for the upstream sections is in the [Settings reference](../../packages/docs/reference/settings.mdx#configuration-file); the `remote` fields above are the fork's addition.
+Settings live in `~/.koharu/config.toml`, one table per component. See [Configuration file (config.toml)](config-toml.md) for every section and key, defaults, the full example, and validation rules.
 
 ## Secrets
 

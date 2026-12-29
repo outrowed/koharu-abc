@@ -7,6 +7,7 @@ Koharu ABC is a manga translation desktop app with optional GPU-server execution
 Start here if you want to install, configure, or use the app.
 
 - [Desktop configuration](user/desktop-configuration.md) - what the Pipeline settings control and where configuration and secrets are stored.
+- [Configuration file (config.toml)](user/config-toml.md) - the TOML file: every section, key, and default.
 - [Set up a server and connect the desktop](user/server-client-setup.md) - a step-by-step whole-run or per-stage remote setup.
 - [koharu-ft features](user/koharu-ft.md) - features inherited from the koharu-ft fork.
 

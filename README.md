@@ -64,7 +64,7 @@ Create a project from images, an archive, or a PDF, then run the pipeline from t
 The processing server is optional. Run it on a GPU host when you want whole-run or per-stage remote execution; first use downloads runtimes and model weights, so configure persistent storage. A non-loopback bind requires `KOHARU_SERVER_TOKEN`. See the [server-client setup tutorial](docs/user/server-client-setup.md) for Docker and source setup, desktop connection, and security notes.
 
 ## Documentation
-- [User documentation](docs/index.md#using-koharu-abc): desktop configuration, server-client setup, and inherited koharu-ft features.
+- [User documentation](docs/index.md#using-koharu-abc): desktop configuration, `config.toml` reference, server-client setup, and inherited koharu-ft features.
 - [Developer documentation](docs/index.md#developing-koharu-abc): server-client architecture and the remote execution wire contract.
 - [Base Koharu documentation](packages/docs/index.mdx): installation, models, guides, and reference for the upstream editor.
 
