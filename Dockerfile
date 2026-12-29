@@ -10,14 +10,14 @@
 
 FROM rust:1-bookworm AS build
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        clang libclang-dev cmake ninja-build pkg-config libssl-dev \
+        clang libclang-dev cmake ninja-build pkg-config libssl-dev nasm libfontconfig1-dev \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /koharu
 COPY . .
-RUN cargo build --release --locked -p koharu-server -j 8
+RUN cargo build --release --locked -p koharu-server -j 3
 
 FROM ubuntu:24.04
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 libfontconfig1 libfreetype6 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /koharu/target/release/koharu-server /usr/local/bin/koharu-server
 ENV NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,utility
