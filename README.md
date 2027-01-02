@@ -150,7 +150,7 @@ Frontend tests must run from `packages/koharu` with `NODE_ENV=development`:
 cd packages/koharu && NODE_ENV=development bunx vitest run
 ```
 
-Known pre-existing failures inherited from upstream at the rebase point (also failing on pristine upstream): the `koharu-agent` tool-schema context-budget test, the `koharu-scene` opening round-trip key-order test, and the frontend `updater.test.tsx` Markdown rendering test. Everything else — including the per-stage remote client, server routes, preferences UI, and config parsing covered by this fork's added suites — passes.
+Known pre-existing failures inherited from upstream at the rebase point (also failing on pristine upstream): the `koharu-scene` opening round-trip key-order test and the frontend `updater.test.tsx` Markdown rendering test. The `koharu-agent` tool-schema context-budget test is fixed here by compacting the embedded new-layer schema. Everything else — including the per-stage remote client, server routes, preferences UI, and config parsing covered by this fork's added suites — passes.
 
 ### IPC bindings
 

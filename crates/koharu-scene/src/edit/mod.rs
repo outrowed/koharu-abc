@@ -205,10 +205,51 @@ pub struct Applied {
 /// A new layer's schema as agents get it, described by its own, which names each
 /// type once. Some providers refuse a schema that refers to definitions, and
 /// with every type inlined wherever it's held, a layer's takes more than a small
-/// model's context.
+/// model's context. Property descriptions and defaults are left out of the
+/// embedded schema to stay inside that budget; each layer kind keeps its
+/// description.
 fn new_layer(_: &mut SchemaGenerator) -> Schema {
-    let schema = schema_for!(NewLayer).to_value();
+    let mut schema = schema_for!(NewLayer).to_value();
+    let kinds: Vec<Value> = schema["oneOf"]
+        .as_array()
+        .map(|variants| {
+            variants
+                .iter()
+                .map(|variant| variant["description"].clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    compact(&mut schema);
+    if let Some(variants) = schema["oneOf"].as_array_mut() {
+        for (variant, description) in variants.iter_mut().zip(kinds) {
+            if !description.is_null() {
+                variant["description"] = description;
+            }
+        }
+    }
     json_schema!({"type": "object", "description": schema.to_string()})
+}
+
+/// Drops prose and defaults from a schema that only describes a value to the
+/// model: the layer kind descriptions name the kinds, and the structure names
+/// the rest without repeating prose on every property.
+fn compact(schema: &mut Value) {
+    match schema {
+        Value::Object(fields) => {
+            for key in ["description", "default", "title", "$schema"] {
+                fields.remove(key);
+            }
+            for value in fields.values_mut() {
+                compact(value);
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                compact(value);
+            }
+        }
+        _ => {}
+    }
 }
 
 pub(crate) struct Run<'a, 'c> {
