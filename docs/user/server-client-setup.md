@@ -7,7 +7,7 @@ The server is a private service: it speaks plain HTTP and has a single bearer to
 ## Prerequisites
 
 - A GPU host with an NVIDIA GPU and the NVIDIA container runtime.
-- The desktop app installed and working locally, with at least one project.
+- The desktop client installed and working locally, with at least one project. On Linux, use the portable [AppImage](linux-appimage.md).
 - Network reachability from the desktop to the server's port.
 - Docker with NVIDIA GPU support on the server host.
 - A token value you choose; the steps below generate one with `openssl rand -hex 32`.

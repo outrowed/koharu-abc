@@ -1,6 +1,8 @@
 # Architecture
 
-Koharu ABC is Koharu with a choice of where a vision stage runs. The desktop app still owns the project, the canvas, and every edit; a **processing server** (`koharu-server`) exposes the same pipeline over HTTP so detection, OCR, and inpainting can run on a machine with a better GPU. Editing never leaves the app.
+Koharu ABC splits Koharu into a desktop client and a processing server. The desktop app owns the project, the canvas, and every edit; the **processing server** (`koharu-server`) exposes the pipeline over HTTP so detection, OCR, inpainting, and whole runs execute on a machine with the GPU. Editing never leaves the app.
+
+The design intents behind the split are in [Design intent](../design-intent.md).
 
 The design keeps one rule: a remote stage writes what a local one would. The writeback path, ids, undo steps, and event stream are the same whether a model ran in this process or on another machine.
 

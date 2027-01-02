@@ -1,11 +1,16 @@
 # Koharu ABC documentation
 
-Koharu ABC is a manga translation desktop app with optional GPU-server execution. Choose the path that matches what you're doing:
+Koharu ABC is a manga translation client and server built from Koharu. The desktop app is the client; GPU-intensive detection, OCR, inpainting, and translation run on a separate processing server. The server ships as a Docker container and the primary Linux client is a portable AppImage.
+
+## Design intent
+
+- [Design intent](design-intent.md) - why the fork exists: remote GPU work, the server-client split, the Docker server, and the AppImage client.
 
 ## Using Koharu ABC
 
 Start here if you want to install, configure, or use the app.
 
+- [Linux client (AppImage)](user/linux-appimage.md) - run and build the portable Linux desktop client.
 - [Desktop configuration](user/desktop-configuration.md) - what the Pipeline settings control and where configuration and secrets are stored.
 - [Configuration file (config.toml)](user/config-toml.md) - the TOML file: every section, key, and default.
 - [Set up a server and connect the desktop](user/server-client-setup.md) - a step-by-step whole-run or per-stage remote setup.

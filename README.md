@@ -1,6 +1,6 @@
 <h1 align="center">Koharu ABC</h1>
 
-<p align="center">ML-powered manga translator in <b>Rust</b>, with a choice of where detection, OCR, and inpainting run.</p>
+<p align="center">ML-powered manga translator in <b>Rust</b>, split into a desktop client and a GPU processing server.</p>
 
 <p align="center">
   <a href="https://github.com/chynggi/koharu-ft"><b>Upstream: chynggi/koharu-ft</b></a>
@@ -14,7 +14,9 @@
   <a href="docs/dev/architecture.md">Developer docs</a>
 </p>
 
-Koharu ABC is a fork of [chynggi/koharu-ft](https://github.com/chynggi/koharu-ft), itself built on [koharu-rs/koharu](https://github.com/koharu-rs/koharu). It keeps Koharu's local-first editor — detection, OCR, translation, and inpainting over your pages, entirely on your machine by default — and adds server execution: point any vision stage at a processing server that has the GPU, and keep editing locally.
+Koharu ABC is a fork of [chynggi/koharu-ft](https://github.com/chynggi/koharu-ft), itself built on [koharu-rs/koharu](https://github.com/koharu-rs/koharu), built around a client-server split: the desktop app owns the project and edits, and a separate processing server owns GPU-heavy detection, OCR, inpainting, and whole-run translation. The server is delivered as a Docker container; the primary Linux client is a portable AppImage. Local execution remains available.
+
+The four design intents behind the fork are in [Design intent](docs/design-intent.md).
 
 ![screenshot](packages/docs/screenshot.png)
 
@@ -55,16 +57,17 @@ When a stage is remote, no local model is loaded for it. Mixed setups (one stage
 
 ### Desktop app
 
-Download a release build for Windows (x64), macOS (Apple silicon), or Linux (x86-64 / ARM64) from the [upstream releases page](https://github.com/koharu-rs/koharu/releases/latest), or build from source (see [Development](#development)). First launch and per-OS requirements are covered in [Installation](packages/docs/installation.mdx).
+Build the desktop client from source (see [Development](#development)); on Linux the [AppImage](docs/user/linux-appimage.md) is the primary client artifact. First launch and per-OS requirements are covered in [Installation](packages/docs/installation.mdx).
 
 Create a project from images, an archive, or a PDF, then run the pipeline from the editor. Settings → Pipeline holds the model for each stage and, in this fork, its execution location.
 
 ### Processing server (GPU host)
 
-The processing server is optional. Run it on a GPU host when you want whole-run or per-stage remote execution; first use downloads runtimes and model weights, so configure persistent storage. A non-loopback bind requires `KOHARU_SERVER_TOKEN`. See the [server-client setup tutorial](docs/user/server-client-setup.md) for Docker and source setup, desktop connection, and security notes.
+The processing server is the GPU half of the client-server model. Run it on a GPU host and connect the desktop to it for whole-run or per-stage remote execution; first use downloads runtimes and model weights, so configure persistent storage. A non-loopback bind requires `KOHARU_SERVER_TOKEN`. See the [server-client setup tutorial](docs/user/server-client-setup.md) for Docker and source setup, desktop connection, and security notes.
 
 ## Documentation
-- [User documentation](docs/index.md#using-koharu-abc): desktop configuration, `config.toml` reference, server-client setup, and inherited koharu-ft features.
+- [Design intent](docs/design-intent.md): the four intents behind the client-server split.
+- [User documentation](docs/index.md#using-koharu-abc): desktop configuration, `config.toml` reference, Linux AppImage, server-client setup, and inherited koharu-ft features.
 - [Developer documentation](docs/index.md#developing-koharu-abc): server-client architecture and the remote execution wire contract.
 - [Base Koharu documentation](packages/docs/index.mdx): installation, models, guides, and reference for the upstream editor.
 
