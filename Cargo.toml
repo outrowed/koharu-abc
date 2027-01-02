@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/*"]
+members = ["crates/*", "tests/koharu-abc"]
 resolver = "3"
 
 [workspace.package]
@@ -35,6 +35,7 @@ koharu-psd = { path = "crates/koharu-psd" }
 koharu-renderer = { path = "crates/koharu-renderer" }
 koharu-runtime = { path = "crates/koharu-runtime" }
 koharu-scene = { path = "crates/koharu-scene" }
+koharu-server = { path = "crates/koharu-server" }
 koharu-sentry = { path = "crates/koharu-sentry" }
 koharu-torch = { path = "crates/koharu-torch" }
 koharu-torch-sys = { path = "crates/koharu-torch-sys" }

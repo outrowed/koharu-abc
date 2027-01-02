@@ -5690,6 +5690,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "koharu-abc-e2e"
+version = "0.127.3-ft.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "image",
+ "koharu-config",
+ "koharu-pipeline",
+ "koharu-scene",
+ "koharu-server",
+ "parking_lot 0.13.0",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "koharu-agent"
 version = "0.127.3-ft.1"
 dependencies = [
